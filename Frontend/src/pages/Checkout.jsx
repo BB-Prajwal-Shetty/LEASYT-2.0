@@ -12,6 +12,7 @@ import {
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
+import { useAuth } from '../context/AuthContext';
 import {
   calculateCouponDiscount,
   calculateCartTotals,
@@ -21,6 +22,7 @@ import {
   readCart,
   writeCart,
 } from '../utils/cart';
+import { saveOrder } from '../utils/orders';
 import './Checkout.css';
 
 const PAYMENT_OPTIONS = [
@@ -89,6 +91,7 @@ function validateAddress(address) {
 
 function Checkout() {
   const location = useLocation();
+  const { user } = useAuth();
   const [cartItems, setCartItems] = useState(() => readCart([]));
   const [address, setAddress] = useState(INITIAL_ADDRESS);
   const [paymentMethod, setPaymentMethod] = useState('upi');
@@ -122,20 +125,35 @@ function Checkout() {
 
     const order = {
       id: `LEASYT-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      status: 'demo-confirmed',
       address: { ...address, city: 'Bengaluru', state: 'Karnataka' },
       paymentMethod,
-      items: cartItems,
-      totals,
+      items: cartItems.map((item) => ({
+        ...item,
+        rentalDurationDays: item.days,
+      })),
+      totals: { ...totals, discountAmount },
+      coupon: appliedCoupon,
     };
 
+    let savedOrder;
     try {
-      setConfirmation(order);
+      savedOrder = saveOrder(order, user?.email);
+    } catch {
+      setCheckoutError(
+        'We could not save the demo order on this device. Your cart has not been cleared; please try again.'
+      );
+      return;
+    }
+
+    setConfirmation(savedOrder);
+    try {
       writeCart([]);
       setCartItems([]);
     } catch {
-      setConfirmation(null);
       setCheckoutError(
-        'We could not save the demo order on this device. Your cart has not been cleared; please try again.'
+        'Your demo order was saved, but we could not clear the cart on this device.'
       );
     }
   };
@@ -188,6 +206,11 @@ function Checkout() {
                 This confirmation is for frontend demonstration only. Booking,
                 delivery, and payment are not submitted to a service.
               </p>
+              {checkoutError && (
+                <p className="checkout-error-banner" role="alert">
+                  {checkoutError}
+                </p>
+              )}
               <Link to="/" className="checkout-primary-button">
                 Continue Shopping
               </Link>

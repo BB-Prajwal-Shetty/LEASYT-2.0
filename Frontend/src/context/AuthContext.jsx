@@ -1,4 +1,10 @@
-import { createContext, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from 'react';
 
 const AuthContext = createContext(null);
 const AUTH_STORAGE_KEY = 'leasyt_demo_session';
@@ -10,14 +16,15 @@ function readStoredUser() {
       if (!savedSession) continue;
 
       const user = JSON.parse(savedSession);
-      if (user && typeof user.email === 'string') {
+      if (user && typeof user.email === 'string' && user.email.trim()) {
         return {
           name: typeof user.name === 'string' ? user.name : user.email,
-          email: user.email,
+          email: user.email.trim(),
+          phone: typeof user.phone === 'string' ? user.phone : '',
         };
       }
     } catch {
-      storage.removeItem(AUTH_STORAGE_KEY);
+      continue;
     }
   }
 
@@ -27,26 +34,71 @@ function readStoredUser() {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredUser);
 
-  const login = (profile, rememberMe = false) => {
+  const login = useCallback((profile, rememberMe = false) => {
     const signedInUser = {
-      name: profile.name.trim() || profile.email.trim(),
-      email: profile.email.trim(),
+      name:
+        String(profile.name || '').trim() ||
+        String(profile.email || '').trim(),
+      email: String(profile.email || '').trim(),
+      phone: String(profile.phone || '').trim(),
     };
+
+    if (!signedInUser.email) {
+      throw new Error('An email address is required to create a demo session.');
+    }
 
     localStorage.removeItem(AUTH_STORAGE_KEY);
     sessionStorage.removeItem(AUTH_STORAGE_KEY);
     const storage = rememberMe ? localStorage : sessionStorage;
     storage.setItem(AUTH_STORAGE_KEY, JSON.stringify(signedInUser));
     setUser(signedInUser);
-  };
+  }, []);
 
-  const logout = () => {
+  const updateProfile = useCallback((updates) => {
+    if (!user) {
+      throw new Error('A signed-in user is required to update the profile.');
+    }
+    if (!updates || typeof updates !== 'object') {
+      throw new Error('Profile updates must be provided as an object.');
+    }
+
+    const updatedUser = {
+      name:
+        updates.name === undefined
+          ? user.name
+          : String(updates.name).trim() || user.email,
+      email:
+        updates.email === undefined
+          ? user.email
+          : String(updates.email).trim(),
+      phone:
+        updates.phone === undefined
+          ? user.phone
+          : String(updates.phone).trim(),
+    };
+
+    if (!updatedUser.email) {
+      throw new Error('An email address is required to update the profile.');
+    }
+
+    const storage = localStorage.getItem(AUTH_STORAGE_KEY)
+      ? localStorage
+      : sessionStorage;
+    storage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updatedUser));
+    setUser(updatedUser);
+    return updatedUser;
+  }, [user]);
+
+  const logout = useCallback(() => {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     sessionStorage.removeItem(AUTH_STORAGE_KEY);
     setUser(null);
-  };
+  }, []);
 
-  const value = useMemo(() => ({ user, login, logout }), [user]);
+  const value = useMemo(
+    () => ({ user, login, logout, updateProfile }),
+    [user, login, logout, updateProfile]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

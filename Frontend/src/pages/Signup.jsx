@@ -185,7 +185,11 @@ function Signup() {
     setAuthError('');
     try {
       const email = formData.email.trim();
-      login({ name: formData.fullName.trim(), email });
+      login({
+        name: formData.fullName.trim(),
+        email,
+        phone: formData.phone.trim(),
+      });
       setIsSubmitted(true);
       const destination = location.state?.from;
       navigate(
