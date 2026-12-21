@@ -1,0 +1,62 @@
+.delivery-banner {
+  background-color: var(--color-navy);
+  color: var(--color-white);
+  padding: var(--space-2xl) 0;
+}
+
+.delivery-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xl);
+  flex-wrap: wrap;
+}
+
+.delivery-icon {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  background: rgba(42, 157, 143, 0.2);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-teal);
+}
+
+.delivery-content {
+  flex: 1;
+  min-width: 240px;
+}
+
+.delivery-content h2 {
+  font-size: 1.35rem;
+  color: var(--color-white);
+  margin-bottom: var(--space-xs);
+}
+
+.delivery-content p {
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.75);
+  line-height: 1.5;
+}
+
+.delivery-areas {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.65);
+  flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+  .delivery-banner-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .delivery-areas {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+}

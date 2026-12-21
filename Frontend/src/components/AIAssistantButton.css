@@ -1,0 +1,34 @@
+.ai-assistant-btn {
+  position: fixed;
+  bottom: 28px;
+  right: 28px;
+  z-index: 90;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background-color: var(--color-teal);
+  color: var(--color-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-lg);
+  transition: background-color var(--transition), transform var(--transition);
+}
+
+.ai-assistant-btn:hover {
+  background-color: var(--color-teal-hover);
+  transform: scale(1.05);
+}
+
+.ai-assistant-btn:active {
+  transform: scale(0.98);
+}
+
+@media (max-width: 600px) {
+  .ai-assistant-btn {
+    bottom: 20px;
+    right: 20px;
+    width: 50px;
+    height: 50px;
+  }
+}
