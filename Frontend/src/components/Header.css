@@ -135,6 +135,16 @@
   color: var(--color-teal);
 }
 
+.header-account-menu {
+  right: 0;
+  left: auto;
+  min-width: 180px;
+}
+
+.header-account-trigger {
+  white-space: nowrap;
+}
+
 .header-cart {
   position: relative;
   color: var(--color-charcoal);

@@ -29,6 +29,7 @@ function Header() {
   const { user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const toggleMobileMenu = () => {
@@ -49,6 +50,7 @@ function Header() {
   const handleLogout = () => {
     logout();
     setMobileMenuOpen(false);
+    setAccountMenuOpen(false);
     navigate('/');
   };
 
@@ -120,10 +122,42 @@ function Header() {
         <div className="header-actions">
           {user ? (
             <>
-              <span className="header-auth" title={user.email}>
-                <User size={20} />
-                <span className="header-auth-text">{user.name}</span>
-              </span>
+              <div className="header-account dropdown">
+                <button
+                  type="button"
+                  className="header-auth header-account-trigger"
+                  onClick={() => setAccountMenuOpen((open) => !open)}
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  title={user.email}
+                >
+                  <User size={20} />
+                  <span className="header-auth-text">{user.name}</span>
+                  <ChevronDown size={15} />
+                </button>
+                {accountMenuOpen && (
+                  <div className="dropdown-menu header-account-menu" role="menu">
+                    <Link
+                      to="/profile"
+                      className="dropdown-item"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                    >
+                      <User size={18} />
+                      Profile
+                    </Link>
+                    <Link
+                      to="/my-orders"
+                      className="dropdown-item"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                    >
+                      <ShoppingCart size={18} />
+                      My Orders
+                    </Link>
+                  </div>
+                )}
+              </div>
               <button type="button" className="header-auth" onClick={handleLogout}>
                 Logout
               </button>
@@ -211,6 +245,20 @@ function Header() {
                   <User size={18} />
                   <span>{user.name}</span>
                 </div>
+                <Link
+                  to="/profile"
+                  className="mobile-nav-link mobile-auth"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  Profile
+                </Link>
+                <Link
+                  to="/my-orders"
+                  className="mobile-nav-link mobile-auth"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  My Orders
+                </Link>
                 <button
                   type="button"
                   className="mobile-nav-link mobile-auth"

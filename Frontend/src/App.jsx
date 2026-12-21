@@ -10,6 +10,8 @@ import Login from './pages/Login';
 import Signup from './pages/Signup';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
+import Profile from './pages/Profile';
+import MyOrders from './pages/MyOrders';
 import ProductDetails from './pages/ProductDetails';
 import './styles/global.css';
 
@@ -25,6 +27,8 @@ function App() {
             <Route path="/search" element={<SearchResults />} />
             <Route path="/cart" element={<RequireAuth><Cart /></RequireAuth>} />
             <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
+            <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+            <Route path="/my-orders" element={<RequireAuth><MyOrders /></RequireAuth>} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/products/:productId" element={<ProductDetails />} />
