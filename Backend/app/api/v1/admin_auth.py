@@ -1,11 +1,18 @@
+import logging
 from collections.abc import Callable
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError
 from sqlalchemy.orm import Session
 
-from app.core.security import decode_access_token
+from app.core.rate_limit import (
+    acquire_login_rate_limit,
+    clear_failed_login,
+    mark_login_failed,
+    release_login_lease,
+)
+from app.core.security import SecurityConfigurationError, decode_access_token
 from app.database.connection import get_db
 from app.models.admin import AdminUser
 from app.schemas.admin_auth import (
@@ -21,6 +28,7 @@ from app.services.admin_auth_service import (
     get_admin_role_names,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/auth", tags=["Admin Authentication"])
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -33,6 +41,14 @@ def _unauthorized_exception(detail: str) -> HTTPException:
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail=detail,
         headers=_UNAUTHORIZED_HEADERS,
+    )
+
+
+def _auth_service_unavailable_exception() -> HTTPException:
+    """Build a safe 500 HTTPException without exposing configuration details."""
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Authentication service is temporarily unavailable.",
     )
 
 
@@ -53,11 +69,14 @@ def get_current_admin(
             credentials.credentials,
             expected_type=ADMIN_ACCESS_TOKEN_TYPE,
         )
+    except SecurityConfigurationError as exc:
+        logger.error("JWT configuration error during admin token validation.")
+        raise _auth_service_unavailable_exception() from exc
     except InvalidTokenError as exc:
         raise _unauthorized_exception("Invalid or expired admin access token.") from exc
 
     admin_id = payload.get("sub")
-    if not isinstance(admin_id, str) or not admin_id.strip():
+    if not isinstance(admin_id, str) or not admin_id.strip() or admin_id != admin_id.strip():
         raise _unauthorized_exception("Invalid or expired admin access token.")
 
     admin = get_admin_by_id(db, admin_id)
@@ -103,11 +122,29 @@ def require_admin_roles(*role_names: str) -> Callable[[AdminUser], AdminUser]:
 @router.post("/login", response_model=AdminTokenResponse)
 def admin_login(
     data: AdminLoginRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> AdminTokenResponse:
     """Authenticate an administrator and issue an admin_access Bearer token."""
-    admin = authenticate_admin(db, data.email, data.password)
-    access_token = create_admin_access_token(admin)
+    lease = acquire_login_rate_limit(request, data.email, is_admin=True)
+    try:
+        admin = authenticate_admin(db, data.email, data.password)
+        access_token = create_admin_access_token(admin)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            mark_login_failed(lease)
+        else:
+            release_login_lease(lease)
+        raise
+    except SecurityConfigurationError as exc:
+        release_login_lease(lease)
+        logger.error("JWT configuration error during admin login.")
+        raise _auth_service_unavailable_exception() from exc
+    except Exception:
+        release_login_lease(lease)
+        raise
+
+    clear_failed_login(lease)
     return AdminTokenResponse(access_token=access_token)
 
 
