@@ -1,9 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AdminDashboard from './AdminDashboard';
+import AdminCustomers from './AdminCustomers';
 import AdminLayout from './AdminLayout';
 import AdminLogin from './AdminLogin';
 import AdminOrderDetails from './AdminOrderDetails';
 import AdminOrders from './AdminOrders';
+import AdminProducts from './AdminProducts';
 import AdminPlaceholder from './AdminPlaceholder';
 import AdminRouteGuard from './AdminRouteGuard';
 import { AdminSessionProvider } from './AdminSessionContext';
@@ -19,24 +21,8 @@ function AdminRoutes() {
             <Route index element={<AdminDashboard />} />
             <Route path="orders" element={<AdminOrders />} />
             <Route path="orders/:orderId" element={<AdminOrderDetails />} />
-            <Route
-              path="products"
-              element={
-                <AdminPlaceholder
-                  title="Products"
-                  description="Product and inventory management will be added in a later batch."
-                />
-              }
-            />
-            <Route
-              path="customers"
-              element={
-                <AdminPlaceholder
-                  title="Customers"
-                  description="Customer records are not available in the current frontend demo."
-                />
-              }
-            />
+            <Route path="products" element={<AdminProducts />} />
+            <Route path="customers" element={<AdminCustomers />} />
             <Route
               path="analytics"
               element={
