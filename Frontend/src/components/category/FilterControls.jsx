@@ -1,12 +1,5 @@
-import { RotateCcw, SlidersHorizontal, Star, X } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import './FilterControls.css';
-
-const RATING_OPTIONS = [
-  { label: 'All ratings', value: 0 },
-  { label: '4.5 & up', value: 4.5 },
-  { label: '4.0 & up', value: 4.0 },
-  { label: '3.5 & up', value: 3.5 },
-];
 
 function FilterControls({
   priceBounds,
@@ -14,8 +7,7 @@ function FilterControls({
   maxPrice,
   onMinPriceChange,
   onMaxPriceChange,
-  minRating,
-  onMinRatingChange,
+  priceError,
   onClearFilters,
   activeFilterCount,
   isOpenOnMobile,
@@ -64,7 +56,7 @@ function FilterControls({
           type="range"
           min={0}
           max={priceBounds.max}
-          step={priceBounds.step}
+          step="1"
           value={sliderValue}
           onChange={(event) => onMaxPriceChange(event.target.value)}
           className="leasyt-filters__slider"
@@ -105,38 +97,12 @@ function FilterControls({
             />
           </div>
         </div>
-      </div>
 
-      {/* Minimum Rating Filter */}
-      <div className="leasyt-filters__section">
-        <span className="leasyt-filters__label">Minimum sample rating</span>
-        <div className="leasyt-filters__rating-list" role="radiogroup" aria-label="Minimum sample rating">
-          {RATING_OPTIONS.map((option) => {
-            const isSelected = minRating === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                className={`leasyt-filters__rating-btn ${
-                  isSelected ? 'is-active' : ''
-                }`}
-                onClick={() => onMinRatingChange(option.value)}
-              >
-                {option.value > 0 && (
-                  <Star
-                    size={13}
-                    fill="currentColor"
-                    className="leasyt-filters__rating-star"
-                    aria-hidden="true"
-                  />
-                )}
-                <span>{option.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {priceError && (
+          <p className="leasyt-filters__error" role="alert">
+            {priceError}
+          </p>
+        )}
       </div>
 
       {/* Clear All Action */}

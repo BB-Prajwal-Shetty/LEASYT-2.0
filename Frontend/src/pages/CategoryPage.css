@@ -283,6 +283,13 @@
   white-space: nowrap;
 }
 
+.leasyt-sort-note {
+  margin: -8px 0 0;
+  color: var(--leasyt-text-subtle);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
 .leasyt-sort select {
   padding: 8px 12px;
   border: 1px solid var(--leasyt-border);

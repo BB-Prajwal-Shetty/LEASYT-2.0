@@ -2,7 +2,7 @@ import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ChevronRight,
   Home,
@@ -20,10 +20,10 @@ import EmptyState from '../components/category/EmptyState';
 import './CategoryPage.css';
 
 const SORT_OPTIONS = [
-  { value: 'featured', label: 'Featured' },
+  { value: 'catalog', label: 'Catalog order' },
   { value: 'price-asc', label: 'Price: Low to High' },
   { value: 'price-desc', label: 'Price: High to Low' },
-  { value: 'rating-desc', label: 'Rating: Highest First' },
+  { value: 'name-asc', label: 'Name: A to Z' },
 ];
 function CategoryLayout({ children }) {
   return (
@@ -41,20 +41,28 @@ function CategoryPage() {
   const { categorySlug } = useParams();
   const normalizedSlug = (categorySlug || '').toLowerCase();
   const category = CATEGORIES[normalizedSlug];
+  const [searchParams, setSearchParams] = useSearchParams();
+  const minPrice = searchParams.get('min') || '';
+  const maxPrice = searchParams.get('max') || '';
+  const sortParam = searchParams.get('sort') || 'catalog';
+  const sortBy = SORT_OPTIONS.some((option) => option.value === sortParam)
+    ? sortParam
+    : 'catalog';
+  const [mobileFilterState, setMobileFilterState] = useState(null);
+  const isMobileFiltersOpen =
+    mobileFilterState?.category === normalizedSlug && mobileFilterState.open;
+  const setIsMobileFiltersOpen = (nextValue) => {
+    const currentValue =
+      mobileFilterState?.category === normalizedSlug && mobileFilterState.open;
+    setMobileFilterState({
+      category: normalizedSlug,
+      open:
+        typeof nextValue === 'function' ? nextValue(currentValue) : nextValue,
+    });
+  };
 
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState('featured');
-  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
-
-  // Reset filters and scroll to top whenever the user switches categories
+  // Scroll to the top whenever the user switches categories.
   useEffect(() => {
-    setMinPrice('');
-    setMaxPrice('');
-    setMinRating(0);
-    setSortBy('featured');
-    setIsMobileFiltersOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [normalizedSlug]);
 
@@ -80,19 +88,39 @@ function CategoryPage() {
     };
   }, [category, categoryProducts]);
 
-  // Apply price filter, rating filter, and sorting
+  const minPriceValue = minPrice === '' ? null : Number(minPrice);
+  const maxPriceValue = maxPrice === '' ? null : Number(maxPrice);
+  const priceError =
+    (minPriceValue !== null &&
+      (!Number.isFinite(minPriceValue) || minPriceValue < 0)) ||
+    (maxPriceValue !== null &&
+      (!Number.isFinite(maxPriceValue) || maxPriceValue < 0))
+      ? 'Enter a valid non-negative price.'
+      : minPriceValue !== null &&
+          maxPriceValue !== null &&
+          minPriceValue > maxPriceValue
+        ? 'Minimum price cannot exceed maximum price.'
+        : '';
+
+  const updateFilter = (key, value) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (value === '' || value === 'catalog') {
+      nextParams.delete(key);
+    } else {
+      nextParams.set(key, value);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  // Filter and sort only by catalog fields that are available and verifiable.
   const filteredProducts = useMemo(() => {
-    const parsedMin = minPrice === '' ? null : Number(minPrice);
-    const parsedMax = maxPrice === '' ? null : Number(maxPrice);
+    if (priceError) return [];
 
     const matching = categoryProducts.filter((product) => {
-      if (parsedMin !== null && !Number.isNaN(parsedMin) && product.pricePerDay < parsedMin) {
+      if (minPriceValue !== null && product.pricePerDay < minPriceValue) {
         return false;
       }
-      if (parsedMax !== null && !Number.isNaN(parsedMax) && product.pricePerDay > parsedMax) {
-        return false;
-      }
-      if (minRating > 0 && product.rating < minRating) {
+      if (maxPriceValue !== null && product.pricePerDay > maxPriceValue) {
         return false;
       }
       return true;
@@ -103,26 +131,29 @@ function CategoryPage() {
       sorted.sort((a, b) => a.pricePerDay - b.pricePerDay);
     } else if (sortBy === 'price-desc') {
       sorted.sort((a, b) => b.pricePerDay - a.pricePerDay);
-    } else if (sortBy === 'rating-desc') {
-      sorted.sort((a, b) => b.rating - a.rating || a.pricePerDay - b.pricePerDay);
+    } else if (sortBy === 'name-asc') {
+      sorted.sort((a, b) => a.name.localeCompare(b.name));
     }
 
     return sorted;
-  }, [categoryProducts, minPrice, maxPrice, minRating, sortBy]);
+  }, [
+    categoryProducts,
+    minPriceValue,
+    maxPriceValue,
+    priceError,
+    sortBy,
+  ]);
 
   const activeFilterCount = useMemo(() => {
-    let count = 0;
-    if (minPrice !== '') count += 1;
-    if (maxPrice !== '') count += 1;
-    if (minRating > 0) count += 1;
-    return count;
-  }, [minPrice, maxPrice, minRating]);
+    return Number(minPrice !== '') + Number(maxPrice !== '');
+  }, [minPrice, maxPrice]);
 
   const handleClearFilters = () => {
-    setMinPrice('');
-    setMaxPrice('');
-    setMinRating(0);
-    setSortBy('featured');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('min');
+    nextParams.delete('max');
+    nextParams.delete('sort');
+    setSearchParams(nextParams, { replace: true });
   };
 
   // Fallback for unknown category URLs
@@ -136,7 +167,7 @@ function CategoryPage() {
             <h1>Category not found</h1>
             <p>
                 We couldn&apos;t find a category matching &ldquo;{categorySlug}&rdquo;.
-                Explore one of our five curated rental categories below.
+                Explore one of the demo categories below.
             </p>
             <div className="leasyt-not-found__links">
                 {CATEGORY_LIST.map((item) => (
@@ -186,7 +217,15 @@ return (
 
         {/* Category Header */}
         <header className="leasyt-hero">
-        <h1 className="leasyt-hero__title">{category.name}</h1>
+          <div className="leasyt-hero__content">
+            <h1 className="leasyt-hero__title">{category.name}</h1>
+            <p className="leasyt-hero__description">
+              {category.description}
+            </p>
+            <p className="leasyt-hero__note">
+              Sample catalogue only; product availability is not checked.
+            </p>
+          </div>
         </header>
 
         {/* Quick Category Navigation Pills */}
@@ -215,10 +254,9 @@ return (
             priceBounds={priceBounds}
             minPrice={minPrice}
             maxPrice={maxPrice}
-            onMinPriceChange={setMinPrice}
-            onMaxPriceChange={setMaxPrice}
-            minRating={minRating}
-            onMinRatingChange={setMinRating}
+            onMinPriceChange={(value) => updateFilter('min', value)}
+            onMaxPriceChange={(value) => updateFilter('max', value)}
+            priceError={priceError}
             onClearFilters={handleClearFilters}
             activeFilterCount={activeFilterCount}
             isOpenOnMobile={isMobileFiltersOpen}
@@ -257,7 +295,7 @@ return (
                 <select
                   id="leasyt-sort-select"
                   value={sortBy}
-                  onChange={(event) => setSortBy(event.target.value)}
+                  onChange={(event) => updateFilter('sort', event.target.value)}
                 >
                   {SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -268,6 +306,11 @@ return (
               </div>
             </div>
 
+            <p className="leasyt-sort-note">
+              Popularity and newest sorts need verified activity or date data,
+              which this demo catalog does not provide.
+            </p>
+
             {/* Active Filter Chips */}
             {activeFilterCount > 0 && (
               <div className="leasyt-active-chips" aria-label="Active filters">
@@ -275,7 +318,7 @@ return (
                   <button
                     type="button"
                     className="leasyt-chip"
-                    onClick={() => setMinPrice('')}
+                    onClick={() => updateFilter('min', '')}
                   >
                     <span>Min ₹{Number(minPrice).toLocaleString('en-IN')}</span>
                     <X size={13} aria-hidden="true" />
@@ -286,20 +329,9 @@ return (
                   <button
                     type="button"
                     className="leasyt-chip"
-                    onClick={() => setMaxPrice('')}
+                    onClick={() => updateFilter('max', '')}
                   >
                     <span>Max ₹{Number(maxPrice).toLocaleString('en-IN')}</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                )}
-
-                {minRating > 0 && (
-                  <button
-                    type="button"
-                    className="leasyt-chip"
-                    onClick={() => setMinRating(0)}
-                  >
-                    <span>{minRating}+ rating</span>
                     <X size={13} aria-hidden="true" />
                   </button>
                 )}
@@ -323,8 +355,11 @@ return (
               </div>
             ) : (
               <EmptyState
-                title="No products match your filters"
-                description={`We couldn't find any ${category.name.toLowerCase()} matching the selected price or rating criteria. Try adjusting your range or clearing filters to see all ${totalCount} items.`}
+                title={priceError ? 'Check your price range' : 'No demo products match your filters'}
+                description={
+                  priceError ||
+                  `Try adjusting your price range or clearing filters to see all ${totalCount} demo products.`
+                }
                 actionLabel="Clear all filters"
                 onAction={handleClearFilters}
               />

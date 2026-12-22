@@ -6,6 +6,7 @@ export const CATEGORIES = {
     description:
       'Browse sample listings for general reading and study. Product descriptions, condition, pricing, and availability are illustrative and not verified.',
     deliveryNote: 'Delivery availability is not connected in this demo',
+    sampleDeposit: 300,
     priceStep: 10,
   },
   costumes: {
@@ -15,6 +16,7 @@ export const CATEGORIES = {
     description:
       'Browse sample occasion-wear listings. Product descriptions, condition, cleaning, sizing, pricing, and availability are illustrative and not verified.',
     deliveryNote: 'Cleaning and delivery services are not connected in this demo',
+    sampleDeposit: 1200,
     priceStep: 50,
   },
   jewellery: {
@@ -24,6 +26,7 @@ export const CATEGORIES = {
     description:
       'Browse sample jewellery listings for festive and occasion styling. Product details, condition, hygiene, pricing, and availability are illustrative and not verified.',
     deliveryNote: 'Product handling and delivery are not connected in this demo',
+    sampleDeposit: 1800,
     priceStep: 50,
   },
   gadgets: {
@@ -33,6 +36,7 @@ export const CATEGORIES = {
     description:
       'Browse sample listings for cameras, creator gear, consoles, and projectors. Product specifications, condition, pricing, and availability are illustrative and not verified.',
     deliveryNote: 'Testing, rental protection, and delivery are not connected in this demo',
+    sampleDeposit: 2500,
     priceStep: 50,
   },
   accessories: {
@@ -42,6 +46,7 @@ export const CATEGORIES = {
     description:
       'Browse sample travel and lifestyle accessory listings. Product descriptions, condition, pricing, and availability are illustrative and not verified.',
     deliveryNote: 'Product checks and delivery are not connected in this demo',
+    sampleDeposit: 700,
     priceStep: 20,
   },
 };
@@ -56,9 +61,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 35,
-    rating: 4.9,
-    reviewCount: 412,
-    badge: 'Best Seller',
     image: 'https://covers.openlibrary.org/b/id/12886417-L.jpg',
   },
   {
@@ -67,9 +69,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 35,
-    rating: 4.8,
-    reviewCount: 328,
-    badge: 'Popular',
     image: 'https://covers.openlibrary.org/b/id/14927094-L.jpg',
   },
   {
@@ -78,9 +77,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 30,
-    rating: 4.6,
-    reviewCount: 510,
-    badge: 'Classic',
     image:
       'https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1757619021i/69571.jpg',
   },
@@ -90,9 +86,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 40,
-    rating: 4.7,
-    reviewCount: 245,
-    badge: 'Trending',
     image:
       'https://cdn11.bigcommerce.com/s-igquupw3/images/stencil/1280x1280/products/401898/40677631/9781455586691__65239.1779321683.jpg?c=2',
   },
@@ -102,9 +95,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 30,
-    rating: 4.5,
-    reviewCount: 289,
-    badge: null,
     image: 'https://covers.openlibrary.org/b/id/8779011-L.jpg',
   },
   {
@@ -113,9 +103,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 25,
-    rating: 4.7,
-    reviewCount: 620,
-    badge: 'Reader Favourite',
     image: 'https://covers.openlibrary.org/b/id/15173647-L.jpg',
   },
   {
@@ -124,9 +111,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 30,
-    rating: 4.5,
-    reviewCount: 374,
-    badge: null,
     image: 'https://covers.openlibrary.org/b/id/12665566-L.jpg',
   },
   {
@@ -135,9 +119,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 35,
-    rating: 4.3,
-    reviewCount: 198,
-    badge: null,
     image:
       'https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1594648564i/53424992.jpg',
   },
@@ -147,9 +128,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 55,
-    rating: 4.8,
-    reviewCount: 276,
-    badge: 'Top Rated',
     image: 'https://covers.openlibrary.org/b/id/10826961-L.jpg',
   },
   {
@@ -158,9 +136,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 45,
-    rating: 4.8,
-    reviewCount: 342,
-    badge: 'Popular',
     image: 'https://covers.openlibrary.org/b/id/8594920-L.jpg',
   },
   {
@@ -169,9 +144,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 85,
-    rating: 4.7,
-    reviewCount: 184,
-    badge: 'Bengaluru Tech',
     image: 'https://covers.openlibrary.org/b/id/5547794-L.jpg',
   },
   {
@@ -180,9 +152,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 110,
-    rating: 4.9,
-    reviewCount: 215,
-    badge: 'High Demand',
     image: 'https://covers.openlibrary.org/b/id/8434671-L.jpg',
   },
   {
@@ -191,9 +160,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 40,
-    rating: 4.6,
-    reviewCount: 230,
-    badge: 'Startup Pick',
     image: 'https://covers.openlibrary.org/b/id/14858425-L.jpg',
   },
   {
@@ -202,9 +168,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 45,
-    rating: 4.5,
-    reviewCount: 167,
-    badge: null,
     image:
       'https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1394265182i/12969026.jpg',
   },
@@ -214,9 +177,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 35,
-    rating: 4.4,
-    reviewCount: 154,
-    badge: null,
     image: 'https://covers.openlibrary.org/b/id/8051751-L.jpg',
   },
   {
@@ -225,9 +185,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 40,
-    rating: 4.6,
-    reviewCount: 221,
-    badge: null,
     image:
       'https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1545854312i/12609433.jpg',
   },
@@ -237,9 +194,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 30,
-    rating: 4.8,
-    reviewCount: 192,
-    badge: 'Philosophy',
     image: 'https://covers.openlibrary.org/b/id/8231762-L.jpg',
   },
   {
@@ -248,9 +202,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 50,
-    rating: 4.7,
-    reviewCount: 263,
-    badge: 'Sci-Fi Classic',
     image: 'https://covers.openlibrary.org/b/id/11157826-L.jpg',
   },
   {
@@ -259,9 +210,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 35,
-    rating: 4.2,
-    reviewCount: 318,
-    badge: null,
     image: 'https://covers.openlibrary.org/b/id/15161037-L.jpg',
   },
   {
@@ -270,9 +218,6 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 50,
-    rating: 4.6,
-    reviewCount: 287,
-    badge: 'Staff Pick',
     image: 'https://covers.openlibrary.org/b/id/7889800-L.jpg',
   },
 
@@ -283,9 +228,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 950,
-    rating: 4.9,
-    reviewCount: 112,
-    badge: 'Wedding Pick',
     image:
       'https://images.pexels.com/photos/37439727/pexels-photo-37439727.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -295,9 +237,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 850,
-    rating: 4.6,
-    reviewCount: 64,
-    badge: 'Popular',
     image:
       'https://images.pexels.com/photos/13624152/pexels-photo-13624152.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -307,9 +246,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 380,
-    rating: 4.7,
-    reviewCount: 89,
-    badge: 'Haldi Special',
     image:
       'https://images.pexels.com/photos/29138637/pexels-photo-29138637.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -319,9 +255,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 320,
-    rating: 4.4,
-    reviewCount: 53,
-    badge: null,
     image:
       'https://images.pexels.com/photos/35542188/pexels-photo-35542188.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -331,9 +264,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 520,
-    rating: 4.8,
-    reviewCount: 77,
-    badge: 'Festive',
     image:
       'https://images.pexels.com/photos/18694185/pexels-photo-18694185.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -343,9 +273,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 1450,
-    rating: 4.9,
-    reviewCount: 146,
-    badge: 'Best Seller',
     image:
       'https://images.pexels.com/photos/33101418/pexels-photo-33101418.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -355,9 +282,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 1250,
-    rating: 4.8,
-    reviewCount: 98,
-    badge: 'Trending',
     image:
       'https://images.pexels.com/photos/13022464/pexels-photo-13022464.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -367,9 +291,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 580,
-    rating: 4.8,
-    reviewCount: 104,
-    badge: 'Heritage',
     image:
       'https://images.pexels.com/photos/38890438/pexels-photo-38890438.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -379,9 +300,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 620,
-    rating: 4.7,
-    reviewCount: 91,
-    badge: 'South Indian Edit',
     image:
       'https://images.pexels.com/photos/10317106/pexels-photo-10317106.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -391,9 +309,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 420,
-    rating: 4.7,
-    reviewCount: 74,
-    badge: 'Onam Special',
     image:
       'https://images.pexels.com/photos/37880418/pexels-photo-37880418.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -403,9 +318,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 650,
-    rating: 4.6,
-    reviewCount: 68,
-    badge: 'New Arrival',
     image:
       'https://images.pexels.com/photos/34673508/pexels-photo-34673508.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -415,9 +327,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 720,
-    rating: 4.5,
-    reviewCount: 61,
-    badge: null,
     image:
       'https://images.pexels.com/photos/1253366/pexels-photo-1253366.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -427,9 +336,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 780,
-    rating: 4.8,
-    reviewCount: 83,
-    badge: 'Gala Pick',
     image:
       'https://images.pexels.com/photos/34846758/pexels-photo-34846758.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -439,9 +345,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 690,
-    rating: 4.5,
-    reviewCount: 47,
-    badge: null,
     image:
       'https://images.pexels.com/photos/40096196/pexels-photo-40096196.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -451,9 +354,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 550,
-    rating: 4.6,
-    reviewCount: 72,
-    badge: 'Party Ready',
     image:
       'https://images.pexels.com/photos/39424466/pexels-photo-39424466.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -463,9 +363,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 890,
-    rating: 4.8,
-    reviewCount: 95,
-    badge: 'Black Tie',
     image:
       'https://images.pexels.com/photos/37263534/pexels-photo-37263534.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -475,9 +372,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 720,
-    rating: 4.5,
-    reviewCount: 66,
-    badge: null,
     image:
       'https://images.pexels.com/photos/34687888/pexels-photo-34687888.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -487,9 +381,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 490,
-    rating: 4.4,
-    reviewCount: 58,
-    badge: 'Cocktail Edit',
     image:
       'https://images.pexels.com/photos/31202761/pexels-photo-31202761.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -499,9 +390,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 440,
-    rating: 4.3,
-    reviewCount: 41,
-    badge: null,
     image:
       'https://images.pexels.com/photos/33401596/pexels-photo-33401596.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -511,9 +399,6 @@ export const PRODUCTS = [
     category: 'costumes',
     categoryLabel: 'Costumes',
     pricePerDay: 460,
-    rating: 4.2,
-    reviewCount: 36,
-    badge: 'Themed Party',
     image:
       'https://images.pexels.com/photos/40225449/pexels-photo-40225449.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -525,9 +410,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 850,
-    rating: 4.9,
-    reviewCount: 138,
-    badge: 'Best Seller',
     image:
       'https://images.pexels.com/photos/28347076/pexels-photo-28347076.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -537,9 +419,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 680,
-    rating: 4.8,
-    reviewCount: 94,
-    badge: 'Bridal Combo',
     image:
       'https://images.pexels.com/photos/29385412/pexels-photo-29385412.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -549,9 +428,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 920,
-    rating: 4.8,
-    reviewCount: 76,
-    badge: 'Reception Pick',
     image:
       'https://images.pexels.com/photos/3641064/pexels-photo-3641064.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -561,9 +437,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 220,
-    rating: 4.6,
-    reviewCount: 62,
-    badge: null,
     image:
       'https://images.pexels.com/photos/38909336/pexels-photo-38909336.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -573,9 +446,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 540,
-    rating: 4.9,
-    reviewCount: 108,
-    badge: 'Popular',
     image:
       'https://images.pexels.com/photos/37467312/pexels-photo-37467312.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -585,9 +455,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 260,
-    rating: 4.7,
-    reviewCount: 81,
-    badge: 'Timeless',
     image:
       'https://images.pexels.com/photos/29161744/pexels-photo-29161744.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -597,9 +464,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 280,
-    rating: 4.5,
-    reviewCount: 49,
-    badge: null,
     image:
       'https://images.pexels.com/photos/19025993/pexels-photo-19025993.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -609,9 +473,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 340,
-    rating: 4.6,
-    reviewCount: 53,
-    badge: 'New Arrival',
     image:
       'https://images.pexels.com/photos/35075669/pexels-photo-35075669.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -621,9 +482,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 180,
-    rating: 4.3,
-    reviewCount: 44,
-    badge: null,
     image:
       'https://images.pexels.com/photos/34349397/pexels-photo-34349397.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -633,9 +491,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 240,
-    rating: 4.9,
-    reviewCount: 127,
-    badge: 'Festive Favourite',
     image:
       'https://images.pexels.com/photos/29415954/pexels-photo-29415954.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -645,9 +500,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 310,
-    rating: 4.7,
-    reviewCount: 69,
-    badge: 'Trending',
     image:
       'https://images.pexels.com/photos/40179577/pexels-photo-40179577.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -657,9 +509,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 190,
-    rating: 4.5,
-    reviewCount: 58,
-    badge: null,
     image:
       'https://images.pexels.com/photos/17854910/pexels-photo-17854910.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -669,9 +518,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 210,
-    rating: 4.4,
-    reviewCount: 42,
-    badge: null,
     image:
       'https://images.pexels.com/photos/37304727/pexels-photo-37304727.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -681,9 +527,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 390,
-    rating: 4.8,
-    reviewCount: 85,
-    badge: 'Wedding Pick',
     image:
       'https://images.pexels.com/photos/40315331/pexels-photo-40315331.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -693,9 +536,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 320,
-    rating: 4.6,
-    reviewCount: 61,
-    badge: null,
     image:
       'https://images.pexels.com/photos/37485318/pexels-photo-37485318.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -705,9 +545,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 270,
-    rating: 4.5,
-    reviewCount: 46,
-    badge: null,
     image:
       'https://images.pexels.com/photos/29385411/pexels-photo-29385411.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -717,9 +554,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 350,
-    rating: 4.7,
-    reviewCount: 73,
-    badge: 'Cocktail Edit',
     image:
       'https://images.pexels.com/photos/266621/pexels-photo-266621.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -729,9 +563,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 290,
-    rating: 4.8,
-    reviewCount: 64,
-    badge: 'Popular',
     image:
       'https://images.pexels.com/photos/29495766/pexels-photo-29495766.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -741,9 +572,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 420,
-    rating: 4.8,
-    reviewCount: 91,
-    badge: 'Bridal Set',
     image:
       'https://images.pexels.com/photos/18694202/pexels-photo-18694202.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -753,9 +581,6 @@ export const PRODUCTS = [
     category: 'jewellery',
     categoryLabel: 'Jewellery',
     pricePerDay: 160,
-    rating: 4.2,
-    reviewCount: 38,
-    badge: null,
     image:
       'https://images.pexels.com/photos/6676687/pexels-photo-6676687.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -767,9 +592,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 650,
-    rating: 4.8,
-    reviewCount: 142,
-    badge: 'Popular',
     image:
       'https://images.pexels.com/photos/16150335/pexels-photo-16150335.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -779,9 +601,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 1450,
-    rating: 4.9,
-    reviewCount: 176,
-    badge: 'Best Seller',
     image:
       'https://images.pexels.com/photos/30550462/pexels-photo-30550462.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -791,9 +610,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 2200,
-    rating: 4.9,
-    reviewCount: 64,
-    badge: 'Pro Cinema',
     image:
       'https://images.pexels.com/photos/39579144/pexels-photo-39579144.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -803,9 +619,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 1550,
-    rating: 4.8,
-    reviewCount: 158,
-    badge: 'Creator Pick',
     image:
       'https://images.pexels.com/photos/16471745/pexels-photo-16471745.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -815,9 +628,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 1350,
-    rating: 4.7,
-    reviewCount: 92,
-    badge: 'Trending',
     image:
       'https://images.pexels.com/photos/32933556/pexels-photo-32933556.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -827,9 +637,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 450,
-    rating: 4.7,
-    reviewCount: 214,
-    badge: 'Travel Hit',
     image:
       'https://images.pexels.com/photos/12379698/pexels-photo-12379698.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -839,9 +646,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 280,
-    rating: 4.6,
-    reviewCount: 131,
-    badge: 'Party Hit',
     image:
       'https://images.pexels.com/photos/2438300/pexels-photo-2438300.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -851,9 +655,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 320,
-    rating: 4.7,
-    reviewCount: 87,
-    badge: null,
     image:
       'https://images.pexels.com/photos/19832748/pexels-photo-19832748.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -863,9 +664,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 1600,
-    rating: 4.9,
-    reviewCount: 118,
-    badge: 'High Demand',
     image:
       'https://images.pexels.com/photos/35074004/pexels-photo-35074004.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -875,9 +673,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 290,
-    rating: 4.6,
-    reviewCount: 109,
-    badge: null,
     image:
       'https://images.pexels.com/photos/14314197/pexels-photo-14314197.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -887,9 +682,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 250,
-    rating: 4.5,
-    reviewCount: 164,
-    badge: 'Weekend Pick',
     image:
       'https://images.pexels.com/photos/18589085/pexels-photo-18589085.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -899,9 +691,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 850,
-    rating: 4.8,
-    reviewCount: 123,
-    badge: 'Event Ready',
     image:
       'https://images.pexels.com/photos/20802524/pexels-photo-20802524.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -911,9 +700,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 420,
-    rating: 4.8,
-    reviewCount: 95,
-    badge: 'Staff Pick',
     image:
       'https://images.pexels.com/photos/31683433/pexels-photo-31683433.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -923,9 +709,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 620,
-    rating: 4.5,
-    reviewCount: 84,
-    badge: 'Movie Night',
     image:
       'https://images.pexels.com/photos/6062806/pexels-photo-6062806.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -935,9 +718,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 790,
-    rating: 4.9,
-    reviewCount: 286,
-    badge: 'Best Seller',
     image:
       'https://images.pexels.com/photos/33513532/pexels-photo-33513532.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -947,9 +727,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 690,
-    rating: 4.6,
-    reviewCount: 112,
-    badge: null,
     image:
       'https://images.pexels.com/photos/16776031/pexels-photo-16776031.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -959,9 +736,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 520,
-    rating: 4.7,
-    reviewCount: 98,
-    badge: 'Co-op Hit',
     image:
       'https://images.pexels.com/photos/34482311/pexels-photo-34482311.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -971,9 +745,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 380,
-    rating: 4.6,
-    reviewCount: 79,
-    badge: null,
     image:
       'https://images.pexels.com/photos/14691505/pexels-photo-14691505.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -983,9 +754,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 360,
-    rating: 4.7,
-    reviewCount: 71,
-    badge: 'Podcast Kit',
     image:
       'https://images.pexels.com/photos/7158591/pexels-photo-7158591.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -995,9 +763,6 @@ export const PRODUCTS = [
     category: 'gadgets',
     categoryLabel: 'Gadgets',
     pricePerDay: 180,
-    rating: 4.5,
-    reviewCount: 103,
-    badge: null,
     image:
       'https://images.pexels.com/photos/11660268/pexels-photo-11660268.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1009,9 +774,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 240,
-    rating: 4.7,
-    reviewCount: 92,
-    badge: 'Travel Pick',
     image:
       'https://images.pexels.com/photos/25860811/pexels-photo-25860811.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1021,9 +783,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 320,
-    rating: 4.9,
-    reviewCount: 108,
-    badge: 'Best Seller',
     image:
       'https://images.pexels.com/photos/41045418/pexels-photo-41045418.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1033,9 +792,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 260,
-    rating: 4.6,
-    reviewCount: 74,
-    badge: 'Popular',
     image:
       'https://images.pexels.com/photos/23223838/pexels-photo-23223838.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1045,9 +801,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 180,
-    rating: 4.5,
-    reviewCount: 61,
-    badge: null,
     image:
       'https://images.pexels.com/photos/35685402/pexels-photo-35685402.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1057,9 +810,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 390,
-    rating: 4.8,
-    reviewCount: 86,
-    badge: 'Weekend Hit',
     image:
       'https://images.pexels.com/photos/1058959/pexels-photo-1058959.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1069,9 +819,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 290,
-    rating: 4.6,
-    reviewCount: 67,
-    badge: null,
     image:
       'https://images.pexels.com/photos/9582664/pexels-photo-9582664.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1081,9 +828,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 340,
-    rating: 4.7,
-    reviewCount: 119,
-    badge: 'Flight Ready',
     image:
       'https://images.pexels.com/photos/17290869/pexels-photo-17290869.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1093,9 +837,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 190,
-    rating: 4.5,
-    reviewCount: 54,
-    badge: null,
     image:
       'https://images.pexels.com/photos/21391562/pexels-photo-21391562.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1105,9 +846,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 310,
-    rating: 4.6,
-    reviewCount: 48,
-    badge: 'Business Edit',
     image:
       'https://images.pexels.com/photos/35633111/pexels-photo-35633111.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1117,9 +855,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 220,
-    rating: 4.4,
-    reviewCount: 57,
-    badge: null,
     image:
       'https://images.pexels.com/photos/27204288/pexels-photo-27204288.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1129,9 +864,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 210,
-    rating: 4.6,
-    reviewCount: 69,
-    badge: 'Evening Pick',
     image:
       'https://images.pexels.com/photos/978665/pexels-photo-978665.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1141,9 +873,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 160,
-    rating: 4.8,
-    reviewCount: 152,
-    badge: 'Trending',
     image:
       'https://images.pexels.com/photos/249210/pexels-photo-249210.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1153,9 +882,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 140,
-    rating: 4.3,
-    reviewCount: 63,
-    badge: null,
     image:
       'https://images.pexels.com/photos/40474279/pexels-photo-40474279.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1165,9 +891,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 420,
-    rating: 4.9,
-    reviewCount: 84,
-    badge: 'Luxury Pick',
     image:
       'https://images.pexels.com/photos/36526490/pexels-photo-36526490.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1177,9 +900,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 280,
-    rating: 4.7,
-    reviewCount: 72,
-    badge: 'Classic',
     image:
       'https://images.pexels.com/photos/33339070/pexels-photo-33339070.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1189,9 +909,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 120,
-    rating: 4.4,
-    reviewCount: 47,
-    badge: null,
     image:
       'https://images.pexels.com/photos/13225343/pexels-photo-13225343.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1201,9 +918,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 110,
-    rating: 4.2,
-    reviewCount: 39,
-    badge: null,
     image:
       'https://images.pexels.com/photos/35336352/pexels-photo-35336352.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1213,9 +927,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 230,
-    rating: 4.7,
-    reviewCount: 96,
-    badge: 'Creator Essential',
     image:
       'https://images.pexels.com/photos/38107168/pexels-photo-38107168.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1225,9 +936,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 150,
-    rating: 4.5,
-    reviewCount: 43,
-    badge: null,
     image:
       'https://images.pexels.com/photos/39442458/pexels-photo-39442458.jpeg?auto=compress&cs=tinysrgb&w=800',
   },
@@ -1237,9 +945,6 @@ export const PRODUCTS = [
     category: 'accessories',
     categoryLabel: 'Accessories',
     pricePerDay: 260,
-    rating: 4.6,
-    reviewCount: 51,
-    badge: 'New Arrival',
     image:
       'https://images.pexels.com/photos/39969389/pexels-photo-39969389.jpeg?auto=compress&cs=tinysrgb&w=800',
   },

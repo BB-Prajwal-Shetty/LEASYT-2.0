@@ -5,18 +5,18 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
+  ImageOff,
   Minus,
   Plus,
-  MapPin,
   ShieldCheck,
   ShoppingBag,
-  Star,
   Truck,
 } from 'lucide-react';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
-import { CATEGORIES, PRODUCTS } from '../data/categoryData';
+import { CATEGORIES, CATEGORY_LIST, PRODUCTS } from '../data/categoryData';
+import ProductCard from '../components/ProductCard';
 import {
   addCartItem,
   addRentalDays,
@@ -25,27 +25,30 @@ import {
 } from '../utils/cart';
 import './ProductDetails.css';
 
+const MAX_RENTAL_DAYS = 30;
+
 function formatCurrency(amount) {
   return `₹${amount.toLocaleString('en-IN')}`;
 }
 
 function getDeposit(product) {
-  const depositByCategory = {
-    books: 300,
-    costumes: 1200,
-    jewellery: 1800,
-    gadgets: 2500,
-    accessories: 700,
-  };
-  return depositByCategory[product.category] || 500;
+  return CATEGORIES[product.category]?.sampleDeposit || 0;
 }
 
-function getFeatures() {
-  return [
-    'Sample catalogue listing',
-    'Product details and pricing are illustrative',
-    'Live inventory and condition are not checked',
-  ];
+function getProductImages(product) {
+  const additionalImages = Array.isArray(product.images) ? product.images : [];
+  return [...new Set([product.image, ...additionalImages].filter(Boolean))];
+}
+
+function getProductSpecifications(product) {
+  const specifications = product.specifications || product.attributes;
+  if (Array.isArray(specifications)) {
+    return specifications.map((value, index) => [`Detail ${index + 1}`, value]);
+  }
+  if (specifications && typeof specifications === 'object') {
+    return Object.entries(specifications);
+  }
+  return [];
 }
 
 function ProductDetails() {
@@ -56,11 +59,38 @@ function ProductDetails() {
   );
 
   const [today] = useState(() => toDateInputValue(new Date()));
-  const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState(() => addRentalDays(today, 3));
-  const [quantity, setQuantity] = useState(1);
-  const [galleryIndex, setGalleryIndex] = useState(0);
-  const [addedNotice, setAddedNotice] = useState(false);
+  const [rentalSelection, setRentalSelection] = useState(null);
+  const startDate =
+    rentalSelection?.productId === productId ? rentalSelection.startDate : today;
+  const endDate =
+    rentalSelection?.productId === productId
+      ? rentalSelection.endDate
+      : addRentalDays(today, 3);
+  const [dateErrors, setDateErrors] = useState({});
+  const dateError = dateErrors[productId] || '';
+  const [productQuantities, setProductQuantities] = useState({});
+  const quantity = productQuantities[productId] || 1;
+  const [gallerySelection, setGallerySelection] = useState(null);
+  const [failedImages, setFailedImages] = useState({});
+  const [addedForProduct, setAddedForProduct] = useState(null);
+  const galleryImages = useMemo(
+    () => (product ? getProductImages(product) : []),
+    [product]
+  );
+  const galleryIndex =
+    gallerySelection?.productId === productId ? gallerySelection.index : 0;
+  const currentImage = galleryImages[galleryIndex] || galleryImages[0];
+  const specifications = product ? getProductSpecifications(product) : [];
+  const relatedProducts = useMemo(
+    () =>
+      product
+        ? PRODUCTS.filter(
+            (item) =>
+              item.category === product.category && item.id !== product.id
+          ).slice(0, 4)
+        : [],
+    [product]
+  );
 
   if (!product) {
     return (
@@ -69,7 +99,14 @@ function ProductDetails() {
         <main className="pdp-main pdp-main--empty">
           <div className="pdp-container">
             <h1>Product not found</h1>
-            <p>We could not find a rental matching this product link.</p>
+            <p>We could not find a listing matching this product link.</p>
+            <nav className="pdp-unavailable-categories" aria-label="Browse categories">
+              {CATEGORY_LIST.map((item) => (
+                <Link key={item.slug} to={`/categories/${item.slug}`}>
+                  {item.name}
+                </Link>
+              ))}
+            </nav>
             <Link to="/" className="pdp-button pdp-button--primary">
               <ArrowLeft size={18} />
               Continue Shopping
@@ -81,34 +118,75 @@ function ProductDetails() {
     );
   }
 
-  const category = CATEGORIES[product.category];
   const deposit = getDeposit(product);
-  const features = getFeatures();
   const duration = calculateRentalDuration(startDate, endDate);
+  const maxEndDate = addRentalDays(startDate, MAX_RENTAL_DAYS);
   const rentalPrice = product.pricePerDay * duration * quantity;
   const totalDeposit = deposit * quantity;
-  const galleryViews = ['center', 'left', 'right'];
+  const productDescription =
+    product.description ||
+    `${product.name} is a sample ${product.categoryLabel.toLowerCase()} listing. Verified condition and specifications are not available in this demo.`;
+  const rentalIsValid =
+    startDate >= today &&
+    endDate >= startDate &&
+    duration >= 1 &&
+    duration <= MAX_RENTAL_DAYS;
+  const addedNotice = addedForProduct === productId;
+
+  const setDateError = (message) => {
+    setDateErrors((previous) => ({ ...previous, [productId]: message }));
+  };
+
+  const setQuantity = (updater) => {
+    setProductQuantities((previous) => {
+      const currentQuantity = previous[productId] || 1;
+      return {
+        ...previous,
+        [productId]:
+          typeof updater === 'function' ? updater(currentQuantity) : updater,
+      };
+    });
+  };
 
   const handleStartDateChange = (value) => {
-    if (!value || value < today) return;
-    setStartDate(value);
-    setAddedNotice(false);
-    if (!endDate || endDate < value) {
-      setEndDate(addRentalDays(value, 3));
+    if (!value || value < today) {
+      setDateError('Choose a start date today or later.');
+      return;
     }
+
+    const selectedDuration = Math.min(duration, MAX_RENTAL_DAYS);
+    setRentalSelection({
+      productId,
+      startDate: value,
+      endDate: addRentalDays(value, selectedDuration),
+    });
+    setDateError('');
+    setAddedForProduct(null);
   };
 
   const handleEndDateChange = (value) => {
-    setAddedNotice(false);
-    if (!value) return;
-    if (startDate && value < startDate) {
-      setEndDate(startDate);
+    if (!value || value < startDate) {
+      setDateError('End date must be on or after the rental start date.');
       return;
     }
-    setEndDate(value);
+    if (value > maxEndDate) {
+      setDateError(`Choose a rental period of ${MAX_RENTAL_DAYS} days or less.`);
+      return;
+    }
+
+    setRentalSelection({ productId, startDate, endDate: value });
+    setDateError('');
+    setAddedForProduct(null);
   };
 
   const handleAddToCart = () => {
+    if (!rentalIsValid) {
+      setDateError('Choose valid rental dates before adding this listing.');
+      return;
+    }
+
+    setDateError('');
+
     const cartItem = {
       id: product.id,
       name: product.name,
@@ -122,7 +200,7 @@ function ProductDetails() {
     };
 
     addCartItem(cartItem);
-    setAddedNotice(true);
+    setAddedForProduct(productId);
   };
 
   return (
@@ -143,57 +221,79 @@ function ProductDetails() {
           <div className="pdp-layout">
             <section className="pdp-gallery" aria-label="Product image gallery">
               <div className="pdp-gallery-main">
-                {product.badge && (
-                  <span className="pdp-badge">Demo pick</span>
-                )}
-                <img
-                  src={product.image}
-                  alt={product.name}
-                  className={`pdp-gallery-image pdp-gallery-image--${galleryViews[galleryIndex]}`}
-                />
-              </div>
-              <div className="pdp-thumbnails" aria-label="Choose product view">
-                {galleryViews.map((view, index) => (
-                  <button
-                    key={view}
-                    type="button"
-                    className={`pdp-thumbnail ${galleryIndex === index ? 'is-active' : ''}`}
-                    onClick={() => setGalleryIndex(index)}
-                    aria-label={`View ${view}`}
-                    aria-pressed={galleryIndex === index}
+                {currentImage && !failedImages[currentImage] ? (
+                  <img
+                    src={currentImage}
+                    alt={product.name}
+                    className="pdp-gallery-image"
+                    onError={() =>
+                      setFailedImages((previous) => ({
+                        ...previous,
+                        [currentImage]: true,
+                      }))
+                    }
+                  />
+                ) : (
+                  <div
+                    className="pdp-image-fallback"
+                    role="img"
+                    aria-label={`Image unavailable for ${product.name}`}
                   >
-                    <img
-                      src={product.image}
-                      alt=""
-                      className={`pdp-thumbnail-image pdp-thumbnail-image--${view}`}
-                    />
-                  </button>
-                ))}
+                    <ImageOff size={36} aria-hidden="true" />
+                    <span>Product image unavailable</span>
+                  </div>
+                )}
               </div>
+              {galleryImages.length > 1 && (
+                <div className="pdp-thumbnails" aria-label="Product images">
+                  {galleryImages.map((image, index) => (
+                    <button
+                      key={image}
+                      type="button"
+                      className={`pdp-thumbnail ${galleryIndex === index ? 'is-active' : ''}`}
+                      onClick={() =>
+                        setGallerySelection({ productId, index })
+                      }
+                      aria-label={`View product image ${index + 1}`}
+                      aria-pressed={galleryIndex === index}
+                    >
+                      {failedImages[image] ? (
+                        <ImageOff size={20} aria-hidden="true" />
+                      ) : (
+                        <img
+                          src={image}
+                          alt=""
+                          className="pdp-thumbnail-image"
+                          onError={() =>
+                            setFailedImages((previous) => ({
+                              ...previous,
+                              [image]: true,
+                            }))
+                          }
+                        />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="pdp-details" aria-labelledby="pdp-title">
               <div className="pdp-heading">
                 <span className="pdp-category">{product.categoryLabel}</span>
                 <h1 id="pdp-title">{product.name}</h1>
-                <div className="pdp-rating">
-                  <Star size={16} fill="currentColor" />
-                  <strong>{product.rating.toFixed(1)}</strong>
-                  <span>Sample rating</span>
-                </div>
               </div>
 
-              <p className="pdp-description">
-                {category.description}
-              </p>
+              <p className="pdp-description">{productDescription}</p>
 
               <div className="pdp-price-row">
                 <div>
+                  <span className="pdp-price-context">Sample rental rate</span>
                   <span className="pdp-price">{formatCurrency(product.pricePerDay)}</span>
                   <span className="pdp-price-unit"> / day</span>
                 </div>
                 <span className="pdp-availability">
-                  Availability not checked
+                  Demo · availability not checked
                 </span>
               </div>
 
@@ -208,6 +308,7 @@ function ProductDetails() {
                         type="date"
                         value={startDate}
                         min={today}
+                        aria-describedby={dateError ? 'pdp-date-error' : undefined}
                         onChange={(event) => handleStartDateChange(event.target.value)}
                       />
                     </div>
@@ -220,11 +321,22 @@ function ProductDetails() {
                         type="date"
                         value={endDate}
                         min={startDate || today}
+                        max={maxEndDate}
+                        aria-describedby={dateError ? 'pdp-date-error' : undefined}
                         onChange={(event) => handleEndDateChange(event.target.value)}
                       />
                     </div>
                   </label>
                 </div>
+                <p className="pdp-date-hint">
+                  Rental dates are inclusive. Maximum period: {MAX_RENTAL_DAYS}{' '}
+                  days.
+                </p>
+                {dateError && (
+                  <p id="pdp-date-error" className="pdp-date-error" role="alert">
+                    {dateError}
+                  </p>
+                )}
 
                 <div className="pdp-booking-controls">
                   <div className="pdp-duration">
@@ -265,12 +377,20 @@ function ProductDetails() {
                 <div className="pdp-deposit">
                   <div>
                     <span>Sample security deposit</span>
-                    <small>Displayed for the demo only; not collected</small>
+                    <small>
+                      Sample estimate only; not collected or refundable through
+                      this demo
+                    </small>
                   </div>
                   <strong>{formatCurrency(totalDeposit)}</strong>
                 </div>
 
-                <button type="button" className="pdp-button pdp-button--primary" onClick={handleAddToCart}>
+                <button
+                  type="button"
+                  className="pdp-button pdp-button--primary"
+                  onClick={handleAddToCart}
+                  disabled={!rentalIsValid}
+                >
                   <ShoppingBag size={18} />
                   Add to Cart
                 </button>
@@ -290,35 +410,69 @@ function ProductDetails() {
 
           <div className="pdp-info-grid">
             <section className="pdp-info-card">
-              <h2>Demo listing information</h2>
-              <ul>
-                {features.map((feature) => (
-                  <li key={feature}>
-                    <CheckCircle2 size={16} />
-                    <span>{feature}</span>
-                  </li>
-                ))}
-              </ul>
+              <h2>Specifications</h2>
+              {specifications.length > 0 ? (
+                <dl className="pdp-specifications">
+                  {specifications.map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="pdp-info-empty">
+                  Verified specifications are not provided for this demo
+                  listing.
+                </p>
+              )}
             </section>
             <section className="pdp-info-card">
-              <h2>Delivery information (demo)</h2>
+              <h2>Rental terms (demo)</h2>
               <div className="pdp-info-row">
-                <MapPin size={18} />
+                <CalendarDays size={18} />
+                <p>Rental duration is inclusive of both selected dates.</p>
+              </div>
+              <div className="pdp-info-row">
+                <ShieldCheck size={18} />
                 <p>
-                  The prototype accepts Bengaluru PIN codes but does not
-                  check serviceability.
+                  Deposit shown: {formatCurrency(totalDeposit)} sample estimate.
+                  No deposit is collected; actual refund terms are not set.
                 </p>
               </div>
               <div className="pdp-info-row">
                 <Truck size={18} />
-                <p>Delivery availability and timing are not checked in this demo.</p>
-              </div>
-              <div className="pdp-info-row">
-                <ShieldCheck size={18} />
-                <p>Deposit collection and refunds are not processed in this frontend.</p>
+                <p>
+                  Availability, delivery, returns, and payment are not connected
+                  to live services.
+                </p>
               </div>
             </section>
           </div>
+
+          {relatedProducts.length > 0 && (
+            <section className="pdp-related" aria-labelledby="pdp-related-title">
+              <div className="pdp-related-heading">
+                <div>
+                  <span className="pdp-category">More to explore</span>
+                  <h2 id="pdp-related-title">
+                    More from {product.categoryLabel}
+                  </h2>
+                </div>
+                <Link to={`/categories/${product.category}`}>
+                  Browse category
+                </Link>
+              </div>
+              <div className="pdp-related-grid">
+                {relatedProducts.map((relatedProduct) => (
+                  <ProductCard
+                    key={relatedProduct.id}
+                    product={relatedProduct}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </main>
       <Footer />

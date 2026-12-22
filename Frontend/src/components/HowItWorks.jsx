@@ -27,8 +27,8 @@ const RENTAL_STEPS = [
     description:
       'Explore Books, Costumes, Jewellery, Gadgets and Accessories in one organised catalogue tailored for everyday needs and special occasions in Bengaluru.',
     highlights: [
-      'Filter by price per day and rating',
-      'Sort items easily to compare options',
+      'Filter by sample price per day',
+      'Sort by price or product name',
     ],
     icon: Compass,
     showCategoryLinks: true,

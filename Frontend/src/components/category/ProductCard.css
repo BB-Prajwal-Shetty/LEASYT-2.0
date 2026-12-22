@@ -51,23 +51,6 @@
   letter-spacing: 0.02em;
 }
 
-.leasyt-card__badge {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 1;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--leasyt-border);
-  color: var(--leasyt-text-primary);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  box-shadow: 0 2px 8px rgba(31, 28, 24, 0.06);
-}
-
 .leasyt-card__body {
   display: flex;
   flex-direction: column;
@@ -95,35 +78,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: 2.76em;
-}
-
-.leasyt-card__meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 2px;
-}
-
-.leasyt-card__rating {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.85rem;
-}
-
-.leasyt-card__star {
-  color: var(--leasyt-star);
-  flex-shrink: 0;
-}
-
-.leasyt-card__rating-value {
-  font-weight: 600;
-  color: var(--leasyt-text-primary);
-}
-
-.leasyt-card__reviews {
-  color: var(--leasyt-text-subtle);
-  font-size: 0.8rem;
 }
 
 .leasyt-card__footer {

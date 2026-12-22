@@ -6,7 +6,6 @@ import {
   Gem,
   Shirt,
   Smartphone,
-  Star,
 } from 'lucide-react';
 import './ProductCard.css';
 
@@ -29,10 +28,6 @@ function ProductCard({ product }) {
       aria-label={`View details for ${product.name}`}
     >
       <div className="leasyt-card__media">
-        {product.badge && (
-          <span className="leasyt-card__badge">Demo pick</span>
-        )}
-
         {imageFailed ? (
           <div className="leasyt-card__fallback" aria-label={product.name}>
             <FallbackIcon size={32} strokeWidth={1.5} aria-hidden="true" />
@@ -52,23 +47,6 @@ function ProductCard({ product }) {
       <div className="leasyt-card__body">
         <span className="leasyt-card__category">{product.categoryLabel}</span>
         <h3 className="leasyt-card__title">{product.name}</h3>
-
-        <div className="leasyt-card__meta">
-          <div
-            className="leasyt-card__rating"
-            aria-label={`Sample rating ${product.rating} out of 5`}
-          >
-            <Star
-              size={14}
-              className="leasyt-card__star"
-              fill="currentColor"
-              aria-hidden="true"
-            />
-            <span className="leasyt-card__rating-value">
-              Sample {product.rating.toFixed(1)}
-            </span>
-          </div>
-        </div>
 
         <div className="leasyt-card__footer">
           <div className="leasyt-card__price">

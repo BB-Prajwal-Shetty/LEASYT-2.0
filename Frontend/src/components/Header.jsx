@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { CATEGORY_LIST, PRODUCTS } from '../data/categoryData';
 import { CART_CHANGE_EVENT, readCart } from '../utils/cart';
 import {
   Search,
@@ -17,13 +18,18 @@ import {
 } from 'lucide-react';
 import './Header.css';
 
-const categories = [
-  { name: 'Books', icon: BookOpen, path: '/categories/books' },
-  { name: 'Costumes', icon: Shirt, path: '/categories/costumes' },
-  { name: 'Jewellery', icon: Gem, path: '/categories/jewellery' },
-  { name: 'Gadgets', icon: Smartphone, path: '/categories/gadgets' },
-  { name: 'Accessories', icon: Watch, path: '/categories/accessories' },
-];
+const categoryIcons = {
+  books: BookOpen,
+  costumes: Shirt,
+  jewellery: Gem,
+  gadgets: Smartphone,
+  accessories: Watch,
+};
+const categories = CATEGORY_LIST.map((category) => ({
+  name: category.name,
+  icon: categoryIcons[category.slug],
+  path: `/categories/${category.slug}`,
+}));
 
 function getCartItemCount() {
   return readCart([]).reduce(
@@ -177,6 +183,7 @@ function Header() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Search products"
+            list="header-search-suggestions"
           />
         </form>
 
@@ -267,6 +274,7 @@ function Header() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               aria-label="Search products"
+              list="header-search-suggestions"
             />
           </form>
 
@@ -353,6 +361,14 @@ function Header() {
           </nav>
         </div>
       )}
+      <datalist id="header-search-suggestions">
+        {CATEGORY_LIST.map((category) => (
+          <option key={category.slug} value={category.name} />
+        ))}
+        {PRODUCTS.map((product) => (
+          <option key={product.id} value={product.name} />
+        ))}
+      </datalist>
     </header>
   );
 }
