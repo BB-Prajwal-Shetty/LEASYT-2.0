@@ -62,6 +62,18 @@ for (const testCase of evaluation.cases) {
   });
 }
 
+test('local greeting introduces Jinjurli without claiming a live AI service', () => {
+  const response = answerWithLocalKnowledge({
+    conversationId: 'identity-test',
+    message: 'Hello',
+    context: { cartItems: [] },
+  });
+
+  assert.match(response.message, /Jinjurli, your smart rental companion/i);
+  assert.match(response.message, /not a live AI service/i);
+  assert.doesNotMatch(response.message, /\bLuma\b/i);
+});
+
 test('backend adapter accepts only known products and internal source links', () => {
   const response = normalizeBackendResponse(
     {

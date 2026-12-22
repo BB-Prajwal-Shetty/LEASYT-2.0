@@ -952,6 +952,10 @@ a.ai-source:hover {
 }
 
 @media (max-width: 360px) {
+  .ai-assistant-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .ai-assistant-header {
     gap: 7px;
     padding-right: 8px;
@@ -961,6 +965,10 @@ a.ai-source:hover {
   .ai-assistant-header__identity {
     flex: 1 1 auto;
     gap: 6px;
+  }
+
+  .ai-assistant-header__identity > div {
+    min-width: 0;
   }
 
   .ai-assistant-header__mode {

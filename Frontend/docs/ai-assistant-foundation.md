@@ -2,7 +2,7 @@
 
 ## What runs today
 
-Luma is an original, locally illustrated mascot. The assistant is a deterministic frontend prototype, not a connected LLM or a trained model. When `VITE_ASSISTANT_API_URL` is unset, the interface calls the local knowledge layer only.
+Jinjurli is LEASYT’s original, locally illustrated silver-and-teal robotic puppy mascot and smart rental companion. The assistant is a deterministic frontend prototype, not a connected LLM or a trained model. When `VITE_ASSISTANT_API_URL` is unset, the interface calls the local knowledge layer only.
 
 The local assistant uses:
 

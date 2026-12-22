@@ -15,7 +15,7 @@ import { useAssistant } from '../assistant/AssistantContext.jsx';
 import { ASSISTANT_SERVICE_MODE } from '../assistant/assistantService.js';
 import { readCart } from '../utils/cart.js';
 import AssistantProductCard from './AssistantProductCard.jsx';
-import mascot from '../assets/leasy-companion.svg';
+import mascot from '../assets/jinjurli-companion.svg';
 import './AIAssistantButton.css';
 
 function formatTime(value) {
@@ -38,9 +38,9 @@ function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
 
   if (message.isWelcome) {
     return (
-      <section className="ai-welcome" aria-label="Welcome to the LEASYT assistant">
+      <section className="ai-welcome" aria-label="Welcome to Jinjurli, your smart rental companion">
         <div className="ai-welcome__mascot-wrap">
-          <img className="ai-welcome__mascot" src={mascot} alt="Luma, a friendly silver and teal robot guide" />
+          <img className="ai-welcome__mascot" src={mascot} alt="Jinjurli, a friendly silver and teal robotic puppy" />
           <span className="ai-welcome__sparkle ai-welcome__sparkle--one" aria-hidden="true">
             <Sparkles size={16} />
           </span>
@@ -48,8 +48,8 @@ function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
             <Sparkles size={12} />
           </span>
         </div>
-        <p className="ai-welcome__eyebrow">YOUR LEASYT RENTAL GUIDE</p>
-        <h2>Hi, I’m Luma.</h2>
+        <p className="ai-welcome__eyebrow">YOUR SMART RENTAL COMPANION</p>
+        <h2>Hi, I’m Jinjurli.</h2>
         <p className="ai-welcome__copy">{message.content}</p>
         <div className="ai-prompt-list" aria-label="Suggested questions">
           {message.suggestedPrompts.map((prompt) => (
@@ -74,7 +74,7 @@ function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
   return (
     <article
       className={`ai-message ai-message--${message.role} ${message.isError ? 'is-error' : ''}`}
-      aria-label={message.role === 'user' ? 'Your message' : 'Luma reply'}
+      aria-label={message.role === 'user' ? 'Your message' : 'Jinjurli reply'}
     >
       {message.role === 'assistant' && (
         <img className="ai-message__avatar" src={mascot} alt="" />
@@ -273,7 +273,9 @@ function AIAssistantButton() {
                 </span>
                 <div>
                   <p className="ai-assistant-header__eyebrow">LEASYT ASSISTANT</p>
-                  <h2 id="ai-assistant-title">Luma</h2>
+                  <h2 id="ai-assistant-title" aria-label="Jinjurli – Your Smart Rental Companion">
+                    Jinjurli
+                  </h2>
                   <p id="ai-assistant-mode" className="ai-assistant-header__mode">
                     {ASSISTANT_SERVICE_MODE === 'local'
                       ? 'Local knowledge prototype · no LLM'
@@ -331,13 +333,13 @@ function AIAssistantButton() {
                 />
               ))}
               {isResponding && (
-                <div className="ai-typing-row" role="status" aria-label="Luma is thinking">
+                <div className="ai-typing-row" role="status" aria-label="Jinjurli is thinking">
                   <img src={mascot} alt="" className="ai-message__avatar ai-typing-avatar" />
                   <div className="ai-typing-bubble">
                     <span />
                     <span />
                     <span />
-                    <span className="ai-typing-label">Luma is thinking</span>
+                    <span className="ai-typing-label">Jinjurli is thinking</span>
                   </div>
                 </div>
               )}
@@ -346,7 +348,7 @@ function AIAssistantButton() {
 
             <form
               className="ai-assistant-composer"
-              aria-label="Send a message to Luma"
+              aria-label="Send a message to Jinjurli"
               onSubmit={(event) => {
                 event.preventDefault();
                 submitMessage();
@@ -361,7 +363,7 @@ function AIAssistantButton() {
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={handleComposerKeyDown}
                   placeholder="Ask about products, rental costs, or policies…"
-                  aria-label="Message Luma"
+                  aria-label="Message Jinjurli"
                   disabled={isResponding}
                 />
                 <button
@@ -390,10 +392,10 @@ function AIAssistantButton() {
           type="button"
           className="ai-assistant-minimized"
           onClick={openAssistant}
-          aria-label="Restore minimized Luma conversation"
+          aria-label="Restore minimized Jinjurli conversation"
         >
           <img src={mascot} alt="" />
-          <span>LEASYT guide</span>
+          <span>Jinjurli</span>
           <MessageSquareText size={17} aria-hidden="true" />
         </button>
       ) : (
@@ -402,17 +404,17 @@ function AIAssistantButton() {
           type="button"
           className={`ai-assistant-launcher ${isOpen ? 'is-hidden' : ''}`}
           onClick={openAssistant}
-          aria-label="Ask Luma, the LEASYT rental guide"
+          aria-label="Ask Jinjurli, your smart rental companion"
           aria-expanded={isOpen}
           aria-controls="leasyt-ai-panel"
-          title="Ask Luma"
+          title="Ask Jinjurli"
           tabIndex={isOpen ? -1 : 0}
         >
           <span className="ai-assistant-launcher__halo" aria-hidden="true" />
           <img src={mascot} alt="" />
           <span className="ai-assistant-launcher__label">
             <Sparkles size={13} aria-hidden="true" />
-            Ask Luma
+            Ask Jinjurli
           </span>
         </button>
       )}

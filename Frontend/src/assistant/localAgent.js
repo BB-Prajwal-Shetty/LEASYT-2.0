@@ -364,7 +364,7 @@ export function answerWithLocalKnowledge(request) {
   if (intent === 'greeting') {
     response = {
       message:
-        'Hello! I’m Luma, LEASYT’s local rental guide. I can search the sample catalogue, calculate illustrative rental costs, and explain how the demo cart and policies work. I’m not a live AI service, and I can’t confirm stock or bookings.',
+        'Hello! I’m Jinjurli, your smart rental companion for LEASYT. I can search the sample catalogue, calculate illustrative rental costs, and explain how the demo cart and policies work. I’m a local knowledge prototype, not a live AI service, and I can’t confirm stock or bookings.',
       productIds: [],
       sources: [],
       suggestedPrompts: getQuickPrompts('default'),
