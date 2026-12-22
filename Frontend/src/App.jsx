@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import HowItWorks from './components/HowItWorks';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import RequireAuth from './components/RequireAuth';
@@ -26,6 +27,8 @@ import OrderDetails from './pages/OrderDetails';
 import ProductDetails from './pages/ProductDetails';
 import NotFound from './pages/NotFound';
 import './styles/global.css';
+
+const AdminRoutes = lazy(() => import('./admin/AdminRoutes'));
 
 function App() {
   return (
@@ -56,6 +59,14 @@ function App() {
               <Route path="/forgot-password" element={<ForgotPassword />} />
               <Route path="/products/:productId" element={<ProductDetails />} />
               <Route path="/categories/:categorySlug" element={<CategoryPage />} />
+              <Route
+                path="/admin/*"
+                element={
+                  <Suspense fallback={<p role="status">Loading admin demo…</p>}>
+                    <AdminRoutes />
+                  </Suspense>
+                }
+              />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </div>
