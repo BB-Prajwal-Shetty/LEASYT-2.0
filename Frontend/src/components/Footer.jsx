@@ -31,13 +31,13 @@ function Footer() {
           <div className="footer-col">
             <h4>Company</h4>
             <Link to="/about">About</Link>
-            <Link to="/help#help-contact-title">Contact</Link>
+            <Link to="/contact">Contact</Link>
             <Link to="/careers">Careers</Link>
           </div>
           <div className="footer-col">
             <h4>Support</h4>
             <Link to="/help">Help Centre</Link>
-            <Link to="/help#help-faqs">FAQs</Link>
+            <Link to="/faqs">FAQs</Link>
             <Link to="/how-it-works">How It Works</Link>
           </div>
           <div className="footer-col">

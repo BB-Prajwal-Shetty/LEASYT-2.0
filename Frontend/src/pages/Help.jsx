@@ -1,156 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  ChevronDown,
-  CreditCard,
   HelpCircle,
   Mail,
   MapPin,
   Phone,
-  RotateCcw,
   Search,
   SearchX,
-  ShieldCheck,
-  ShoppingBag,
-  Truck,
   X,
 } from 'lucide-react';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
+import FaqAccordion from '../components/help/FaqAccordion';
+import { FAQS, HELP_CATEGORIES } from '../data/helpContent';
 import './help.css';
-
-const HELP_CATEGORIES = [
-  {
-    id: 'renting-booking',
-    label: 'Renting & Booking',
-    description: 'Browsing categories, rental duration, and placing a booking request.',
-    icon: ShoppingBag,
-  },
-  {
-    id: 'payments-pricing',
-    label: 'Payments & Pricing',
-    description: 'Sample estimates and prototype checkout options.',
-    icon: CreditCard,
-  },
-  {
-    id: 'delivery',
-    label: 'Delivery',
-    description: 'Demo information; live delivery is not connected.',
-    icon: Truck,
-  },
-  {
-    id: 'returns-refunds',
-    label: 'Returns & Refunds',
-    description: 'Demo information; returns and refunds are not connected.',
-    icon: RotateCcw,
-  },
-  {
-    id: 'account-verification',
-    label: 'Account & Sign-in',
-    description: 'Demo account requirements and sign-in.',
-    icon: ShieldCheck,
-  },
-];
-
-const FAQS = [
-  {
-    id: 'faq-how-it-works',
-    category: 'renting-booking',
-    categoryLabel: 'Renting & Booking',
-    question: 'How does LEASYT work?',
-    answer:
-      'This frontend demo lets you browse sample products, choose rental dates, sign in with a local demo account, and review a prototype checkout. It does not check live inventory, collect identity documents or submit a booking or payment.',
-  },
-  {
-    id: 'faq-categories',
-    category: 'renting-booking',
-    categoryLabel: 'Renting & Booking',
-    question: 'Which rental categories are available?',
-    answer:
-      'The demo catalogue contains Books, Costumes, Jewellery, Gadgets, and Accessories. These sample listings do not represent live inventory or product availability.',
-  },
-  {
-    id: 'faq-how-to-rent',
-    category: 'renting-booking',
-    categoryLabel: 'Renting & Booking',
-    question: 'How do I rent a product?',
-    answer:
-      'Open a category page, choose a product and rental dates, sign in to the local demo account, and review the prototype checkout. The checkout does not submit a real booking or payment.',
-  },
-  {
-    id: 'faq-duration',
-    category: 'renting-booking',
-    categoryLabel: 'Renting & Booking',
-    question: 'Can I choose rental dates?',
-    answer:
-      'Choose rental dates on a product page to preview an estimate based on sample daily pricing. The checkout is a prototype and does not submit a booking.',
-  },
-  {
-    id: 'faq-account-required',
-    category: 'account-verification',
-    categoryLabel: 'Account & Sign-in',
-    question: 'Is an account required to use checkout?',
-    answer:
-      'Sign-in is required to view the demo cart and checkout. It uses a local demo account and does not submit a real booking.',
-  },
-  {
-    id: 'faq-government-id',
-    category: 'account-verification',
-    categoryLabel: 'Account & Sign-in',
-    question: 'Does this demo collect a government ID?',
-    answer:
-      'No. The current frontend does not request or store identity documents. Do not send sensitive documents through this demo.',
-  },
-  {
-    id: 'faq-delivery-bengaluru',
-    category: 'delivery',
-    categoryLabel: 'Delivery',
-    question: 'How does delivery work in Bengaluru?',
-    answer:
-      'The demo checkout accepts Bengaluru PIN codes, but it does not check delivery serviceability or submit an order. No real delivery availability or timing is confirmed.',
-  },
-  {
-    id: 'faq-three-hour-delivery',
-    category: 'delivery',
-    categoryLabel: 'Delivery',
-    question: 'Is delivery available through this demo?',
-    answer:
-      'No. Delivery is not connected to a live service in this frontend, so no delivery window or service area can be confirmed.',
-  },
-  {
-    id: 'faq-security-deposit',
-    category: 'payments-pricing',
-    categoryLabel: 'Payments & Pricing',
-    question: 'What is a security deposit?',
-    answer:
-      'The demo shows a sample security deposit separately from the rental estimate. No deposit is collected, and the frontend does not handle refunds.',
-  },
-  {
-    id: 'faq-deposit-refund',
-    category: 'returns-refunds',
-    categoryLabel: 'Returns & Refunds',
-    question: 'When is the security deposit refunded?',
-    answer:
-      'The current demo does not collect deposits or process returns and refunds. Any actual refund timing or eligibility must be defined before a live rental service launches.',
-  },
-  {
-    id: 'faq-product-damaged',
-    category: 'returns-refunds',
-    categoryLabel: 'Returns & Refunds',
-    question: 'What happens if a rented product is damaged?',
-    answer:
-      'The current demo does not process rentals, returns, or damage claims. A live service will need an approved returns and damage policy.',
-  },
-  {
-    id: 'faq-payment-methods',
-    category: 'payments-pricing',
-    categoryLabel: 'Payments & Pricing',
-    question: 'Which payment methods are supported?',
-    answer:
-      'Payment options in LEASYT are part of a prototype interface only. No payment is collected and no real transaction is processed.',
-  },
-];
 
 function Help() {
   const location = useLocation();
@@ -162,6 +26,14 @@ function Help() {
     if (!location.hash) return;
     document.querySelector(location.hash)?.scrollIntoView({ block: 'start' });
   }, [location.hash]);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = 'Help Centre | LEASYT';
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
 
   const categoryCounts = useMemo(() => {
     const counts = {};
@@ -380,58 +252,11 @@ function Help() {
             )}
 
             {filteredFaqs.length > 0 ? (
-              <div className="help-accordion">
-                {filteredFaqs.map((faq) => {
-                  const isOpen = openFaqId === faq.id;
-                  const panelId = `${faq.id}-panel`;
-                  const buttonId = `${faq.id}-button`;
-
-                  return (
-                    <article
-                      key={faq.id}
-                      className={`help-accordion__item ${
-                        isOpen ? 'is-open' : ''
-                      }`}
-                    >
-                      <h3 className="help-accordion__heading">
-                        <button
-                          id={buttonId}
-                          type="button"
-                          className="help-accordion__trigger"
-                          aria-expanded={isOpen}
-                          aria-controls={panelId}
-                          onClick={() => handleToggleFaq(faq.id)}
-                        >
-                          <span className="help-accordion__question-wrap">
-                            <span className="help-accordion__tag">
-                              {faq.categoryLabel}
-                            </span>
-                            <span className="help-accordion__question">
-                              {faq.question}
-                            </span>
-                          </span>
-                          <ChevronDown
-                            size={19}
-                            className="help-accordion__chevron"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </h3>
-
-                      <div
-                        id={panelId}
-                        role="region"
-                        aria-labelledby={buttonId}
-                        className="help-accordion__panel"
-                      >
-                        <div className="help-accordion__panel-inner">
-                          <p className="help-accordion__answer">{faq.answer}</p>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <FaqAccordion
+                faqs={filteredFaqs}
+                openFaqId={openFaqId}
+                onToggle={handleToggleFaq}
+              />
             ) : (
               <div className="help-empty" role="status" aria-live="polite">
                 <div className="help-empty__icon" aria-hidden="true">
@@ -473,7 +298,15 @@ function Help() {
                   <Link to="/how-it-works" className="help-inline-link">
                     How It Works
                   </Link>{' '}
-                  page.
+                  page, browse the{' '}
+                  <Link to="/faqs" className="help-inline-link">
+                    complete FAQs
+                  </Link>
+                  , or open the{' '}
+                  <Link to="/contact" className="help-inline-link">
+                    demonstration contact form
+                  </Link>
+                  .
                 </p>
               </div>
 
