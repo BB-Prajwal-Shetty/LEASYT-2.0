@@ -28,6 +28,7 @@ function AdminLayout() {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const menuButtonRef = useRef(null);
+  const sidebarRef = useRef(null);
 
   const closeSidebar = () => {
     setSidebarOpen(false);
@@ -37,9 +38,32 @@ function AdminLayout() {
   };
 
   useEffect(() => {
-    if (!sidebarOpen) return undefined;
+    if (
+      !sidebarOpen ||
+      !window.matchMedia('(max-width: 780px)').matches
+    ) {
+      return undefined;
+    }
+    sidebarRef.current
+      ?.querySelector('.admin-sidebar__close')
+      ?.focus();
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') closeSidebar();
+      if (event.key === 'Tab') {
+        const focusable = sidebarRef.current?.querySelectorAll(
+          'a[href], button:not([disabled])'
+        );
+        if (!focusable?.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -80,6 +104,7 @@ function AdminLayout() {
         />
       )}
       <aside
+        ref={sidebarRef}
         id="admin-sidebar"
         className={`admin-sidebar${sidebarOpen ? ' is-open' : ''}`}
         aria-label="Admin sidebar"

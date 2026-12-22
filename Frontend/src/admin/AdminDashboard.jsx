@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { PRODUCTS } from '../data/categoryData';
-import { getAllDemoOrders } from '../utils/orders';
+import { getAllDemoOrders, normalizeOrderEmail } from '../utils/orders';
 import { STATUS_LABELS } from '../utils/orderLabels';
 
 function formatCurrency(amount) {
@@ -28,7 +27,9 @@ function getOrderStatus(order) {
 const ADMIN_SECTIONS = [
   { title: 'Orders', description: 'Review demo order flows and statuses.', to: '/admin/orders' },
   { title: 'Products', description: 'Explore the sample catalogue and demo inventory.', to: '/admin/products' },
-  { title: 'Customers', description: 'Preview the planned customer directory.', to: '/admin/customers' },
+  { title: 'Customers', description: 'Browse customers from local demo orders.', to: '/admin/customers' },
+  { title: 'Analytics', description: 'Explore local demo order and rental trends.', to: '/admin/analytics' },
+  { title: 'Settings', description: 'Edit prototype settings stored in this browser.', to: '/admin/settings' },
 ];
 
 function AdminDashboard() {
@@ -45,6 +46,19 @@ function AdminDashboard() {
     label,
     count: orders.filter((order) => getOrderStatus(order) === status).length,
   }));
+  const rentalDays = orders.reduce(
+    (total, order) =>
+      total +
+      order.items.reduce(
+        (orderDays, item) =>
+          orderDays + (item.rentalDurationDays || item.days) * item.quantity,
+        0
+      ),
+    0
+  );
+  const customerCount = new Set(
+    orders.map((order) => normalizeOrderEmail(order.userEmail)).filter(Boolean)
+  ).size;
   const stats = [
     {
       label: 'Demo orders',
@@ -62,16 +76,14 @@ function AdminDashboard() {
       note: 'Demo subtotal, not revenue',
     },
     {
-      label: 'Customer requests',
-      value: orders
-        .filter((order) => Boolean(order.customerRequest))
-        .length.toLocaleString('en-IN'),
-      note: 'Demo lifecycle requests',
+      label: 'Rental days',
+      value: rentalDays.toLocaleString('en-IN'),
+      note: 'Units × rental duration from local orders',
     },
     {
-      label: 'Sample products',
-      value: PRODUCTS.length.toLocaleString('en-IN'),
-      note: 'Current frontend catalogue',
+      label: 'Demo customers',
+      value: customerCount.toLocaleString('en-IN'),
+      note: 'Unique emails in local orders',
     },
   ];
 
@@ -130,6 +142,9 @@ function AdminDashboard() {
                     >
                       {STATUS_LABELS[getOrderStatus(order)]}
                     </span>
+                    <small>
+                      {formatCurrency(order.totals.rentalSubtotal)} rental estimate
+                    </small>
                     <small>{formatDate(order.createdAt)}</small>
                   </span>
                 </Link>
@@ -175,7 +190,7 @@ function AdminDashboard() {
         <div className="admin-section__heading">
           <div>
             <h2 id="admin-sections-title">Admin sections</h2>
-            <p>Additional management areas are planned for later batches.</p>
+            <p>Browse each area of this browser-local admin demo.</p>
           </div>
         </div>
         <div className="admin-section-links">
