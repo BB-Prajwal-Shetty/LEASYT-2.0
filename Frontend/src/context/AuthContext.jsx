@@ -19,21 +19,24 @@ function readStoredUser() {
 
       const user = JSON.parse(savedSession);
       if (user && typeof user.email === 'string' && user.email.trim()) {
-        if (
-          typeof user.expiresAt === 'number' &&
-          user.expiresAt <= Date.now()
-        ) {
+        const hasExpiry = Number.isFinite(user.expiresAt);
+        const expiresAt = hasExpiry
+          ? user.expiresAt
+          : Date.now() + DEMO_SESSION_DURATION_MS;
+        if (expiresAt <= Date.now()) {
           storage.removeItem(AUTH_STORAGE_KEY);
           continue;
         }
-        return {
+        const storedUser = {
           name: typeof user.name === 'string' ? user.name : user.email,
           email: user.email.trim(),
           phone: typeof user.phone === 'string' ? user.phone : '',
-          ...(Number.isFinite(user.expiresAt)
-            ? { expiresAt: user.expiresAt }
-            : {}),
+          expiresAt,
         };
+        if (!hasExpiry) {
+          storage.setItem(AUTH_STORAGE_KEY, JSON.stringify(storedUser));
+        }
+        return storedUser;
       }
     } catch {
       continue;
