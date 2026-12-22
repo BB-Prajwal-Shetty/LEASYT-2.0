@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -18,13 +18,8 @@ import {
   formatRentalDate,
 } from '../utils/cart';
 import { getOrdersForUser } from '../utils/orders';
+import { PAYMENT_LABELS, STATUS_LABELS } from '../utils/orderLabels';
 import './MyOrders.css';
-
-const PAYMENT_LABELS = {
-  upi: 'UPI (prototype)',
-  card: 'Credit or debit card (prototype)',
-  cod: 'Cash on delivery (demo)',
-};
 
 function formatCurrency(amount) {
   return `₹${amount.toLocaleString('en-IN')}`;
@@ -38,16 +33,27 @@ function formatOrderDate(dateString) {
   });
 }
 
-function getStatusLabel(status) {
-  if (status === 'demo-confirmed') return 'Demo confirmed';
-  return status
-    ? status.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
-    : 'Order placed';
-}
-
 function MyOrders() {
   const { user } = useAuth();
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const orders = useMemo(() => getOrdersForUser(user.email), [user.email]);
+  const visibleOrders = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return orders.filter((order) => {
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (order.status || 'demo-confirmed') === statusFilter;
+      const matchesQuery =
+        !normalizedQuery ||
+        order.id.toLowerCase().includes(normalizedQuery) ||
+        order.items.some((item) =>
+          (item.name || '').toLowerCase().includes(normalizedQuery)
+        );
+      return matchesStatus && matchesQuery;
+    });
+  }, [orders, query, statusFilter]);
+  const statuses = [...new Set(orders.map((order) => order.status || 'demo-confirmed'))];
 
   return (
     <div className="orders-page">
@@ -88,22 +94,52 @@ function MyOrders() {
               <small>Orders are stored locally on this device for this demo.</small>
             </section>
           ) : (
+            <>
+              <section className="orders-filters" aria-label="Filter orders">
+                <label>
+                  Search by reference or product
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="e.g. LY- or Canon"
+                  />
+                </label>
+                <label>
+                  Status
+                  <select
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value)}
+                  >
+                    <option value="all">All statuses</option>
+                    {statuses.map((status) => (
+                      <option key={status} value={status}>
+                        {STATUS_LABELS[status] || 'Demo order saved'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </section>
+
+              {visibleOrders.length > 0 ? (
             <div className="orders-list">
-              {orders.map((order) => {
+              {visibleOrders.map((order) => {
                 const totals = order.totals;
-                const paymentLabel =
-                  PAYMENT_LABELS[order.paymentMethod] || order.paymentMethod;
 
                 return (
                   <article className="order-card" key={`${order.userEmail}-${order.id}`}>
                     <header className="order-card-header">
                       <div className="order-card-id">
                         <span>Order reference</span>
-                        <h2>{order.id}</h2>
+                        <h2>
+                          <Link to={`/orders/${encodeURIComponent(order.id)}`}>
+                            {order.id}
+                          </Link>
+                        </h2>
                       </div>
                       <div className="order-card-meta">
                         <span className="order-status">
-                          {getStatusLabel(order.status)}
+                          {STATUS_LABELS[order.status] || 'Demo order saved'}
                         </span>
                         <span className="order-date">
                           <CalendarDays size={15} />
@@ -178,7 +214,12 @@ function MyOrders() {
                             <ShieldCheck size={16} />
                             Payment selection
                           </h3>
-                          <p>{paymentLabel}</p>
+                          <p>
+                            {order.paymentMethod
+                              ? PAYMENT_LABELS[order.paymentMethod] ||
+                                order.paymentMethod
+                              : 'Not specified'}
+                          </p>
                           <p className="order-demo-disclaimer">
                             Prototype only — no payment was processed.
                           </p>
@@ -210,8 +251,8 @@ function MyOrders() {
                         </div>
                         <div className="order-deposit-row">
                           <span>
-                            Refundable security deposit
-                            <small>Refund subject to return inspection</small>
+                            Sample security deposit estimate
+                            <small>No deposit is collected or refunded in this demo.</small>
                           </span>
                           <strong>
                             {formatCurrency(totals.totalSecurityDeposit)}
@@ -224,11 +265,34 @@ function MyOrders() {
                           </strong>
                         </div>
                       </section>
+                      <Link
+                        to={`/orders/${encodeURIComponent(order.id)}`}
+                        className="order-card-detail-link"
+                      >
+                        View full order details
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </Link>
                     </div>
                   </article>
                 );
               })}
             </div>
+              ) : (
+                <section className="orders-filter-empty" role="status">
+                  <h2>No orders match these filters</h2>
+                  <p>Clear the search or status selection to view your saved demo orders.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setStatusFilter('all');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </section>
+              )}
+            </>
           )}
         </div>
       </main>

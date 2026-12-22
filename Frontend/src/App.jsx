@@ -8,10 +8,13 @@ import SearchResults from './pages/SearchResults';
 import CategoryPage from './pages/CategoryPage';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
+import ForgotPassword from './pages/ForgotPassword';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Profile from './pages/Profile';
 import MyOrders from './pages/MyOrders';
+import OrderConfirmation from './pages/OrderConfirmation';
+import OrderDetails from './pages/OrderDetails';
 import ProductDetails from './pages/ProductDetails';
 import NotFound from './pages/NotFound';
 import './styles/global.css';
@@ -30,8 +33,11 @@ function App() {
             <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
             <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
             <Route path="/my-orders" element={<RequireAuth><MyOrders /></RequireAuth>} />
+            <Route path="/orders/:orderId" element={<RequireAuth><OrderDetails /></RequireAuth>} />
+            <Route path="/order-confirmation/:orderId" element={<RequireAuth><OrderConfirmation /></RequireAuth>} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/products/:productId" element={<ProductDetails />} />
             <Route path="/categories/:categorySlug" element={<CategoryPage />} />
             <Route path="*" element={<NotFound />} />

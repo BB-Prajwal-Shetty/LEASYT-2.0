@@ -29,6 +29,7 @@ import {
   DELIVERY_FEE_STANDARD,
   FREE_DELIVERY_THRESHOLD,
   formatRentalDate,
+  getRentalItemError,
   readCart,
   toDateInputValue,
   writeCart,
@@ -58,6 +59,7 @@ function Cart() {
   const navigate = useNavigate();
   const [today] = useState(() => toDateInputValue(new Date()));
   const [cartItems, setCartItems] = useState(() => readCart([]));
+  const [dateErrors, setDateErrors] = useState({});
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponError, setCouponError] = useState('');
@@ -87,22 +89,38 @@ function Cart() {
   };
 
   const handleStartDateChange = (cartEntryId, newDate) => {
-    if (!newDate || newDate < today) return;
+    const item = cartItems.find((cartItem) => cartItem.cartEntryId === cartEntryId);
+    const error = getRentalItemError(
+      item ? { ...item, startDate: newDate } : null,
+      today
+    );
+    if (error) {
+      setDateErrors((previous) => ({ ...previous, [cartEntryId]: error }));
+      return;
+    }
+
     setCartItems((prev) =>
       prev.map((item) =>
         item.cartEntryId === cartEntryId ? { ...item, startDate: newDate } : item
       )
     );
+    setDateErrors((previous) => ({ ...previous, [cartEntryId]: '' }));
   };
 
   const handleRemoveItem = (cartEntryId) => {
     setCartItems((prev) =>
       prev.filter((item) => item.cartEntryId !== cartEntryId)
     );
+    setDateErrors((previous) => {
+      const next = { ...previous };
+      delete next[cartEntryId];
+      return next;
+    });
   };
 
   const handleClearCart = () => {
     setCartItems([]);
+    setDateErrors({});
     setAppliedCoupon(null);
     setCouponInput('');
     setCouponError('');
@@ -146,6 +164,9 @@ function Cart() {
     deliveryFee,
     estimatedTotalPayable,
   } = calculateCartTotals(cartItems, discountAmount);
+  const invalidCartItems = cartItems.filter(
+    (item) => getRentalItemError(item, today)
+  );
 
   return (
     <div className="cart-page-shell">
@@ -255,7 +276,7 @@ function Cart() {
                                   •
                                 </span>
                                 <span>
-                                  Refundable deposit: {formatCurrency(item.deposit)} / unit
+                                  Sample deposit estimate: {formatCurrency(item.deposit)} / unit
                                 </span>
                               </p>
                             </div>
@@ -289,9 +310,30 @@ function Cart() {
                                   handleStartDateChange(item.cartEntryId, e.target.value)
                                 }
                                 aria-label={`Rental start date for ${item.name}`}
+                                aria-invalid={Boolean(
+                                  dateErrors[item.cartEntryId] ||
+                                    getRentalItemError(item, today)
+                                )}
+                                aria-describedby={
+                                  dateErrors[item.cartEntryId] ||
+                                  getRentalItemError(item, today)
+                                    ? `cart-date-error-${item.cartEntryId}`
+                                    : undefined
+                                }
                               />
                             </label>
                           </div>
+                          {(dateErrors[item.cartEntryId] ||
+                            getRentalItemError(item, today)) && (
+                            <p
+                              id={`cart-date-error-${item.cartEntryId}`}
+                              className="cart-validation-error"
+                              role="alert"
+                            >
+                              {dateErrors[item.cartEntryId] ||
+                                getRentalItemError(item, today)}
+                            </p>
+                          )}
 
                           <div className="cart-item-controls-row">
                             <div className="cart-control-group">
@@ -492,7 +534,7 @@ function Cart() {
 
                     <div className="cart-summary-row cart-summary-row--deposit">
                       <div className="cart-deposit-label-group">
-                        <span>Sample security deposit</span>
+                        <span>Sample security deposit estimate</span>
                         <span className="cart-refundable-pill">Demo</span>
                       </div>
                       <span>{formatCurrency(totalSecurityDeposit)}</span>
@@ -514,10 +556,16 @@ function Cart() {
                     </div>
                   </div>
 
+                  {invalidCartItems.length > 0 && (
+                    <p className="cart-validation-error" role="alert">
+                      Correct the rental details marked above before checkout.
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="cart-checkout-btn"
                     onClick={handleCheckout}
+                    disabled={invalidCartItems.length > 0}
                   >
                     <span>Continue to Checkout</span>
                     <ArrowRight size={18} aria-hidden="true" />

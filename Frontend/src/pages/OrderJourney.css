@@ -1,0 +1,302 @@
+.order-journey-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-grey-light);
+}
+
+.order-journey-main {
+  flex: 1;
+  padding: var(--space-2xl) 0 var(--space-3xl);
+}
+
+.order-journey-container {
+  display: grid;
+  gap: var(--space-lg);
+  width: min(100% - 32px, 980px);
+  margin: 0 auto;
+}
+
+.order-confirmation-heading {
+  max-width: 760px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.order-confirmation-heading__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto var(--space-md);
+  border-radius: 50%;
+  background: var(--color-teal-light);
+  color: var(--color-teal);
+}
+
+.order-confirmation-heading > p,
+.order-detail-heading > p,
+.order-lifecycle-eyebrow {
+  margin: 0 0 6px;
+  color: var(--color-teal-hover);
+  font-size: 0.78rem;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.order-confirmation-heading h1,
+.order-detail-heading h1 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: clamp(1.7rem, 4vw, 2.2rem);
+}
+
+.order-confirmation-heading > span {
+  display: block;
+  margin-top: var(--space-sm);
+  color: var(--color-text-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.order-confirmation-heading > span strong {
+  color: var(--color-navy);
+}
+
+.order-journey-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.order-journey-primary,
+.order-journey-secondary {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.order-journey-primary {
+  background: var(--color-teal);
+  color: var(--color-white);
+}
+
+.order-journey-primary:hover:not(:disabled) {
+  background: var(--color-teal-hover);
+}
+
+.order-journey-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.order-journey-secondary {
+  border-color: var(--color-grey-border);
+  background: var(--color-white);
+  color: var(--color-navy);
+}
+
+.order-journey-secondary:hover {
+  border-color: var(--color-teal);
+  color: var(--color-teal-hover);
+}
+
+.order-detail-heading {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.order-detail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-sm);
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  font-weight: var(--font-weight-medium);
+}
+
+.order-detail-back:hover {
+  color: var(--color-teal-hover);
+}
+
+.order-lifecycle-card {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-white);
+  box-shadow: var(--shadow-sm);
+}
+
+.order-lifecycle-card h2 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 1.15rem;
+}
+
+.order-lifecycle-card > div:first-child > p:last-child {
+  margin: 7px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.order-lifecycle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.order-lifecycle-button,
+.order-request-cancel {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-navy);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.order-lifecycle-button:hover:not(:disabled),
+.order-request-cancel:hover:not(:disabled) {
+  border-color: var(--color-teal);
+  color: var(--color-teal-hover);
+}
+
+.order-lifecycle-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.order-request-confirm,
+.order-request-status {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-grey-light);
+}
+
+.order-request-confirm p,
+.order-request-status span {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.order-request-status strong {
+  color: var(--color-navy);
+  font-size: 0.88rem;
+}
+
+.order-request-confirm .order-journey-primary {
+  border: 0;
+}
+
+.order-request-cancel {
+  min-height: 36px;
+  background: transparent;
+}
+
+.order-lifecycle-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  color: var(--color-text-light);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.order-lifecycle-note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--color-teal);
+}
+
+.order-request-success {
+  margin: 0;
+  color: var(--color-teal-hover);
+  font-size: 0.84rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.order-journey-alert {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.order-journey-not-found {
+  padding: var(--space-2xl);
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-white);
+  text-align: center;
+}
+
+.order-journey-not-found h1 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 1.5rem;
+}
+
+.order-journey-not-found p {
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.order-journey-not-found a {
+  color: var(--color-teal-hover);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 540px) {
+  .order-journey-main {
+    padding: var(--space-xl) 0;
+  }
+
+  .order-lifecycle-card {
+    padding: var(--space-md);
+  }
+
+  .order-lifecycle-actions,
+  .order-lifecycle-button {
+    width: 100%;
+  }
+
+  .order-journey-actions > * {
+    width: 100%;
+  }
+}

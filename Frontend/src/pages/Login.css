@@ -89,6 +89,17 @@
   color: var(--text-secondary, #475569);
 }
 
+.login-demo-notice {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(42, 157, 143, 0.25);
+  border-radius: 8px;
+  background: rgba(42, 157, 143, 0.08);
+  color: var(--text-secondary, #475569);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
 .login-success-banner {
   display: flex;
   align-items: flex-start;

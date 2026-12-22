@@ -8,6 +8,8 @@ import {
 
 const AuthContext = createContext(null);
 const AUTH_STORAGE_KEY = 'leasyt_demo_session';
+const DEMO_SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
+const DEMO_REMEMBER_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function readStoredUser() {
   for (const storage of [localStorage, sessionStorage]) {
@@ -17,10 +19,20 @@ function readStoredUser() {
 
       const user = JSON.parse(savedSession);
       if (user && typeof user.email === 'string' && user.email.trim()) {
+        if (
+          typeof user.expiresAt === 'number' &&
+          user.expiresAt <= Date.now()
+        ) {
+          storage.removeItem(AUTH_STORAGE_KEY);
+          continue;
+        }
         return {
           name: typeof user.name === 'string' ? user.name : user.email,
           email: user.email.trim(),
           phone: typeof user.phone === 'string' ? user.phone : '',
+          ...(Number.isFinite(user.expiresAt)
+            ? { expiresAt: user.expiresAt }
+            : {}),
         };
       }
     } catch {
@@ -41,6 +53,11 @@ export function AuthProvider({ children }) {
         String(profile.email || '').trim(),
       email: String(profile.email || '').trim(),
       phone: String(profile.phone || '').trim(),
+      expiresAt:
+        Date.now() +
+        (rememberMe
+          ? DEMO_REMEMBER_DURATION_MS
+          : DEMO_SESSION_DURATION_MS),
     };
 
     if (!signedInUser.email) {
@@ -75,6 +92,7 @@ export function AuthProvider({ children }) {
         updates.phone === undefined
           ? user.phone
           : String(updates.phone).trim(),
+      expiresAt: user.expiresAt,
     };
 
     if (!updatedUser.email) {

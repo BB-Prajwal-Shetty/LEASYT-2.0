@@ -148,10 +148,21 @@ function Login() {
           <div className="login-heading-group">
             <h1 className="login-title">Welcome back</h1>
             <p className="login-subtitle">
-              Sign in to manage your rentals, bookings, and saved items across Bengaluru.
+              Sign in to view your local demo profile, cart, and saved orders.
             </p>
           </div>
 
+          <p className="login-demo-notice">
+            Demo sign-in only: credentials are not verified, and your password
+            is never saved or sent to a service. Sessions expire after 12 hours,
+            or 30 days when “Remember me” is selected.
+          </p>
+          {location.state?.loggedOut && (
+            <div className="login-success-banner" role="status">
+              <CheckCircle2 size={18} aria-hidden="true" />
+              <span>You have signed out of your demo session.</span>
+            </div>
+          )}
           {isSubmitted && (
             <div className="login-success-banner" role="status">
               <CheckCircle2 size={18} aria-hidden="true" />

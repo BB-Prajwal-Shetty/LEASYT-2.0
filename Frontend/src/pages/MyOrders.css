@@ -61,6 +61,75 @@
   gap: var(--space-lg);
 }
 
+.orders-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 0.45fr);
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+  padding: var(--space-md);
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+}
+
+.orders-filters label {
+  display: grid;
+  gap: 6px;
+  color: var(--color-navy);
+  font-size: 0.82rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.orders-filters input,
+.orders-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-navy);
+  font: inherit;
+  font-weight: var(--font-weight-normal);
+}
+
+.orders-filters input:focus,
+.orders-filters select:focus {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 1px;
+}
+
+.orders-filter-empty {
+  padding: var(--space-xl);
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+  text-align: center;
+}
+
+.orders-filter-empty h2 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 1.15rem;
+}
+
+.orders-filter-empty p {
+  color: var(--color-text-muted);
+}
+
+.orders-filter-empty button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--color-grey-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-teal-hover);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
 .order-card {
   overflow: hidden;
   border: 1px solid var(--color-grey-border);
@@ -91,6 +160,32 @@
   margin-top: 3px;
   font-size: 1.08rem;
   overflow-wrap: anywhere;
+}
+
+.order-card-id h2 a {
+  color: var(--color-navy);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+
+.order-card-id h2 a:hover {
+  color: var(--color-teal-hover);
+  text-decoration-color: currentColor;
+}
+
+.order-card-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-md);
+  color: var(--color-teal-hover);
+  font-size: 0.84rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.order-card-detail-link:hover {
+  text-decoration: underline;
 }
 
 .order-card-meta {
@@ -355,6 +450,10 @@
   }
 
   .order-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .orders-filters {
     grid-template-columns: 1fr;
   }
 }

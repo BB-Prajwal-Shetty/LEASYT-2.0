@@ -3,6 +3,43 @@ export const CART_CHANGE_EVENT = 'leasyt-cart-change';
 
 export const DELIVERY_FEE_STANDARD = 99;
 export const FREE_DELIVERY_THRESHOLD = 2000;
+export const MAX_RENTAL_DAYS = 30;
+export const MAX_RENTAL_QUANTITY = 10;
+
+function isValidDateInput(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(timestamp) &&
+    new Date(timestamp).toISOString().slice(0, 10) === value
+  );
+}
+
+export function getRentalItemError(item, today = toDateInputValue(new Date())) {
+  if (!item || typeof item !== 'object') return 'This cart entry is invalid.';
+  if (!item.id || !item.name) return 'This listing is missing product details.';
+  if (!Number.isFinite(item.dailyPrice) || item.dailyPrice <= 0) {
+    return 'This listing has an invalid daily rental price.';
+  }
+  if (!Number.isFinite(item.deposit) || item.deposit < 0) {
+    return 'This listing has an invalid sample deposit.';
+  }
+  if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_RENTAL_QUANTITY) {
+    return `Choose a quantity between 1 and ${MAX_RENTAL_QUANTITY}.`;
+  }
+  if (!Number.isInteger(item.days) || item.days < 1 || item.days > MAX_RENTAL_DAYS) {
+    return `Choose a rental duration between 1 and ${MAX_RENTAL_DAYS} days.`;
+  }
+  if (!isValidDateInput(item.startDate)) {
+    return 'Choose a valid rental start date.';
+  }
+  if (item.startDate < today) {
+    return 'Rental start dates cannot be in the past.';
+  }
+  return '';
+}
 
 function createCartEntryId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -52,9 +89,16 @@ export function addCartItem(item) {
   );
 
   if (existingIndex >= 0) {
+    const nextQuantity =
+      items[existingIndex].quantity + item.quantity;
+    if (nextQuantity > MAX_RENTAL_QUANTITY) {
+      throw new Error(
+        `You can add up to ${MAX_RENTAL_QUANTITY} units of this listing for the same rental dates.`
+      );
+    }
     items[existingIndex] = {
       ...items[existingIndex],
-      quantity: items[existingIndex].quantity + item.quantity,
+      quantity: nextQuantity,
       days: item.days,
     };
   } else {

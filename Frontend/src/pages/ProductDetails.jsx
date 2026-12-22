@@ -21,6 +21,7 @@ import {
   addCartItem,
   addRentalDays,
   calculateRentalDuration,
+  MAX_RENTAL_QUANTITY,
   toDateInputValue,
 } from '../utils/cart';
 import './ProductDetails.css';
@@ -73,6 +74,7 @@ function ProductDetails() {
   const [gallerySelection, setGallerySelection] = useState(null);
   const [failedImages, setFailedImages] = useState({});
   const [addedForProduct, setAddedForProduct] = useState(null);
+  const [cartAddError, setCartAddError] = useState('');
   const galleryImages = useMemo(
     () => (product ? getProductImages(product) : []),
     [product]
@@ -138,6 +140,7 @@ function ProductDetails() {
   };
 
   const setQuantity = (updater) => {
+    setCartAddError('');
     setProductQuantities((previous) => {
       const currentQuantity = previous[productId] || 1;
       return {
@@ -149,6 +152,7 @@ function ProductDetails() {
   };
 
   const handleStartDateChange = (value) => {
+    setCartAddError('');
     if (!value || value < today) {
       setDateError('Choose a start date today or later.');
       return;
@@ -165,6 +169,7 @@ function ProductDetails() {
   };
 
   const handleEndDateChange = (value) => {
+    setCartAddError('');
     if (!value || value < startDate) {
       setDateError('End date must be on or after the rental start date.');
       return;
@@ -199,8 +204,18 @@ function ProductDetails() {
       image: product.image,
     };
 
-    addCartItem(cartItem);
-    setAddedForProduct(productId);
+    try {
+      addCartItem(cartItem);
+      setAddedForProduct(productId);
+      setCartAddError('');
+    } catch (error) {
+      setAddedForProduct(null);
+      setCartAddError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to add this listing to your cart on this device.'
+      );
+    }
   };
 
   return (
@@ -357,8 +372,12 @@ function ProductDetails() {
                       <strong>{quantity}</strong>
                       <button
                         type="button"
-                        onClick={() => setQuantity((value) => Math.min(10, value + 1))}
-                        disabled={quantity >= 10}
+                        onClick={() =>
+                          setQuantity((value) =>
+                            Math.min(MAX_RENTAL_QUANTITY, value + 1)
+                          )
+                        }
+                        disabled={quantity >= MAX_RENTAL_QUANTITY}
                         aria-label="Increase quantity"
                       >
                         <Plus size={16} />
@@ -394,6 +413,11 @@ function ProductDetails() {
                   <ShoppingBag size={18} />
                   Add to Cart
                 </button>
+                {cartAddError && (
+                  <p className="pdp-date-error" role="alert">
+                    {cartAddError}
+                  </p>
+                )}
                 {addedNotice && (
                   <p className="pdp-added-notice" role="status">
                     <CheckCircle2 size={16} />

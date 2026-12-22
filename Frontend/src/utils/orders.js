@@ -1,7 +1,21 @@
 export const ORDERS_STORAGE_KEY = 'leasyt_orders';
 
+const REQUEST_STATUS_BY_TYPE = {
+  cancellation: 'demo-cancellation-requested',
+  extension: 'demo-extension-requested',
+  return: 'demo-return-requested',
+};
+
 export function normalizeOrderEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+export function createDemoOrderReference() {
+  const suffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 10)
+      : Math.random().toString(36).slice(2, 12);
+  return `LY-${Date.now().toString(36).toUpperCase()}-${suffix.toUpperCase()}`;
 }
 
 function isValidOrder(order) {
@@ -20,8 +34,12 @@ function isValidOrder(order) {
           item &&
           typeof item === 'object' &&
           typeof item.id === 'string' &&
-          Number.isFinite(item.days) &&
-          Number.isFinite(item.quantity)
+          Number.isInteger(item.days) &&
+          item.days >= 1 &&
+          Number.isInteger(item.quantity) &&
+          item.quantity >= 1 &&
+          Number.isFinite(item.dailyPrice) &&
+          Number.isFinite(item.deposit)
       ) &&
       order.address &&
       typeof order.address === 'object' &&
@@ -86,4 +104,53 @@ export function getOrdersForUser(userEmail) {
   return readStoredOrders().filter(
     (order) => normalizeOrderEmail(order.userEmail) === normalizedEmail
   );
+}
+
+export function getOrderForUser(userEmail, orderId) {
+  const normalizedEmail = normalizeOrderEmail(userEmail);
+  if (!normalizedEmail || typeof orderId !== 'string') return null;
+
+  return (
+    readStoredOrders().find(
+      (order) =>
+        order.id === orderId &&
+        normalizeOrderEmail(order.userEmail) === normalizedEmail
+    ) || null
+  );
+}
+
+export function recordOrderRequest(orderId, userEmail, requestType) {
+  const normalizedEmail = normalizeOrderEmail(userEmail);
+  if (!normalizedEmail) {
+    throw new Error('A signed-in user email is required to update an order.');
+  }
+  if (!Object.hasOwn(REQUEST_STATUS_BY_TYPE, requestType)) {
+    throw new Error('Choose a supported demo order request.');
+  }
+
+  const orders = readStoredOrders();
+  const orderIndex = orders.findIndex(
+    (order) =>
+      order.id === orderId &&
+      normalizeOrderEmail(order.userEmail) === normalizedEmail
+  );
+  if (orderIndex < 0) throw new Error('This order could not be found.');
+
+  const order = orders[orderIndex];
+  if (order.status !== 'demo-confirmed' || order.customerRequest) {
+    throw new Error('A customer request has already been recorded for this order.');
+  }
+
+  const updatedOrder = {
+    ...order,
+    status: REQUEST_STATUS_BY_TYPE[requestType],
+    customerRequest: {
+      type: requestType,
+      status: 'demo-requested',
+      createdAt: new Date().toISOString(),
+    },
+  };
+  orders[orderIndex] = updatedOrder;
+  localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  return updatedOrder;
 }

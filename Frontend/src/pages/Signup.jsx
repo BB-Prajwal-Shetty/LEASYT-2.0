@@ -226,9 +226,16 @@ function Signup() {
           <div className="signup-heading-group">
             <h1 className="signup-title">Create your account</h1>
             <p className="signup-subtitle">
-              Join LEASYT to rent furniture, appliances, bikes, and more across Bengaluru.
+              Create a local demo profile to browse sample books, costumes,
+              jewellery, gadgets, and accessories.
             </p>
           </div>
+
+          <p className="signup-demo-notice">
+            Demo account only: passwords are checked for form validity but are
+            never saved or sent to a service. Your profile remains on this
+            device, and this demo session expires after 12 hours.
+          </p>
 
           {isSubmitted && (
             <div className="signup-success-banner" role="status">

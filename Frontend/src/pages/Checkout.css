@@ -173,6 +173,48 @@
   font-weight: var(--font-weight-normal);
 }
 
+.checkout-field .checkout-field-hint {
+  color: var(--color-text-light);
+}
+
+.checkout-field .checkout-file-name {
+  color: var(--color-teal-hover);
+  overflow-wrap: anywhere;
+}
+
+.checkout-field .checkout-field-error {
+  color: #b91c1c;
+}
+
+.checkout-file-remove {
+  justify-self: start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.checkout-id-upload input[type='file'] {
+  min-height: 44px;
+  padding: 8px;
+  border: 1px dashed var(--color-grey-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-grey-light);
+  color: var(--color-text-muted);
+  font: inherit;
+}
+
+.checkout-id-privacy {
+  margin: var(--space-md) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
 .checkout-payment-options {
   display: grid;
   gap: var(--space-sm);
@@ -390,6 +432,15 @@
 
 .checkout-primary-button:hover {
   background: var(--color-teal-hover);
+}
+
+.checkout-primary-button:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.checkout-primary-button:disabled:hover {
+  background: #94a3b8;
 }
 
 .checkout-terms-note {

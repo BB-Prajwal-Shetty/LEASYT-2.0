@@ -102,7 +102,10 @@ function Header() {
     logout();
     setMobileMenuOpen(false);
     setAccountMenuOpen(false);
-    navigate('/');
+    navigate('/login', {
+      replace: true,
+      state: { loggedOut: true },
+    });
   };
 
   return (

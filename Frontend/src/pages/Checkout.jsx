@@ -1,13 +1,14 @@
-import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  CheckCircle2,
   CreditCard,
   MapPin,
   ShieldCheck,
   Truck,
   Wallet,
+  Phone,
+  Smartphone,
 } from 'lucide-react';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
@@ -19,42 +20,55 @@ import {
   calculateItemRental,
   calculateRentalEndDate,
   formatRentalDate,
+  getRentalItemError,
   readCart,
   writeCart,
 } from '../utils/cart';
-import { saveOrder } from '../utils/orders';
+import { createDemoOrderReference, saveOrder } from '../utils/orders';
 import './Checkout.css';
 
 const PAYMENT_OPTIONS = [
   {
     id: 'upi',
     label: 'UPI',
-    description: 'Prototype option — no payment will be collected.',
+    description: 'Prototype selection only; no UPI request is sent.',
     icon: Wallet,
   },
   {
     id: 'card',
     label: 'Credit or debit card',
-    description: 'Prototype option — do not enter card details.',
+    description: 'Prototype selection only; never enter card details here.',
     icon: CreditCard,
   },
   {
-    id: 'cod',
+    id: 'cash',
     label: 'Cash on delivery',
-    description: 'Selected for this demo order only.',
+    description: 'Demo preference only; no delivery or cash collection is arranged.',
     icon: Truck,
+  },
+  {
+    id: 'phonepe',
+    label: 'PhonePe',
+    description: 'Prototype selection only; no payment app is opened.',
+    icon: Phone,
+  },
+  {
+    id: 'google-pay',
+    label: 'Google Pay',
+    description: 'Prototype selection only; no payment app is opened.',
+    icon: Smartphone,
+  },
+  {
+    id: 'paytm',
+    label: 'Paytm',
+    description: 'Prototype selection only; no payment app is opened.',
+    icon: Wallet,
   },
 ];
 
-const INITIAL_ADDRESS = {
-  fullName: '',
-  phone: '',
-  addressLine1: '',
-  addressLine2: '',
-  locality: '',
-  landmark: '',
-  pinCode: '',
-};
+const MAX_ID_FILE_BYTES = 5 * 1024 * 1024;
+const ACCEPTED_ID_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
+const ACCEPTED_ID_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 function formatCurrency(amount) {
   return `₹${amount.toLocaleString('en-IN')}`;
@@ -63,8 +77,8 @@ function formatCurrency(amount) {
 function validateAddress(address) {
   const errors = {};
 
-  if (!address.fullName.trim()) {
-    errors.fullName = 'Enter the recipient name.';
+  if (address.fullName.trim().length < 2) {
+    errors.fullName = 'Enter a recipient name with at least 2 characters.';
   }
 
   const normalizedPhone = address.phone.trim().replace(/[\s-]/g, '');
@@ -91,13 +105,26 @@ function validateAddress(address) {
 
 function Checkout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const [cartItems, setCartItems] = useState(() => readCart([]));
-  const [address, setAddress] = useState(INITIAL_ADDRESS);
+  const [cartItems] = useState(() => readCart([]));
+  const [address, setAddress] = useState(() => ({
+    fullName: user.name || '',
+    phone: user.phone || '',
+    addressLine1: '',
+    addressLine2: '',
+    locality: '',
+    landmark: '',
+    pinCode: '',
+  }));
   const [paymentMethod, setPaymentMethod] = useState('upi');
   const [errors, setErrors] = useState({});
   const [checkoutError, setCheckoutError] = useState('');
-  const [confirmation, setConfirmation] = useState(null);
+  const [idFileName, setIdFileName] = useState('');
+  const [idFileError, setIdFileError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submissionLock = useRef(false);
+  const idFileInputRef = useRef(null);
 
   const appliedCoupon = location.state?.appliedCoupon || null;
   const baseTotals = calculateCartTotals(cartItems);
@@ -114,17 +141,60 @@ function Checkout() {
     setCheckoutError('');
   };
 
+  const handleIdFileChange = (event) => {
+    const file = event.target.files?.[0];
+    setIdFileError('');
+    setIdFileName('');
+    if (!file) return;
+
+    const extension = `.${file.name.split('.').pop()?.toLowerCase()}`;
+    if (file.size > MAX_ID_FILE_BYTES) {
+      setIdFileError('Choose an ID file smaller than 5 MB.');
+      event.target.value = '';
+      return;
+    }
+    if (
+      !ACCEPTED_ID_EXTENSIONS.includes(extension) ||
+      (file.type && !ACCEPTED_ID_TYPES.includes(file.type))
+    ) {
+      setIdFileError('Choose a PDF, JPG, or PNG file.');
+      event.target.value = '';
+      return;
+    }
+
+    setIdFileName(file.name);
+  };
+
+  const handleRemoveIdFile = () => {
+    setIdFileError('');
+    setIdFileName('');
+    if (idFileInputRef.current) idFileInputRef.current.value = '';
+  };
+
   const handlePlaceOrder = (event) => {
     event.preventDefault();
+    if (submissionLock.current) return;
+
     const validationErrors = validateAddress(address);
     setErrors(validationErrors);
     setCheckoutError('');
 
     if (Object.keys(validationErrors).length > 0) return;
-    if (cartItems.length === 0) return;
+    if (idFileError) {
+      setCheckoutError('Remove the invalid ID file or choose an accepted file type.');
+      return;
+    }
+    if (cartItems.length === 0) {
+      setCheckoutError('Your cart is empty. Add a listing before placing a demo order.');
+      return;
+    }
+    if (cartItems.some((item) => getRentalItemError(item))) {
+      setCheckoutError('Return to your cart and correct the rental details before checkout.');
+      return;
+    }
 
     const order = {
-      id: `LEASYT-${Date.now()}`,
+      id: createDemoOrderReference(),
       createdAt: new Date().toISOString(),
       status: 'demo-confirmed',
       address: { ...address, city: 'Bengaluru', state: 'Karnataka' },
@@ -137,85 +207,41 @@ function Checkout() {
       coupon: appliedCoupon,
     };
 
+    submissionLock.current = true;
+    setIsSubmitting(true);
     let savedOrder;
     try {
       savedOrder = saveOrder(order, user?.email);
     } catch {
+      submissionLock.current = false;
+      setIsSubmitting(false);
       setCheckoutError(
         'We could not save the demo order on this device. Your cart has not been cleared; please try again.'
       );
       return;
     }
 
-    setConfirmation(savedOrder);
+    let cartClearError = '';
     try {
       writeCart([]);
-      setCartItems([]);
     } catch {
-      setCheckoutError(
-        'Your demo order was saved, but we could not clear the cart on this device.'
-      );
+      cartClearError =
+        'Your demo order was saved, but the cart could not be cleared on this device.';
     }
+    navigate(`/order-confirmation/${savedOrder.id}`, {
+      replace: true,
+      state: cartClearError ? { cartClearError } : undefined,
+    });
   };
 
-  const selectedPaymentLabel =
-    PAYMENT_OPTIONS.find((option) => option.id === confirmation?.paymentMethod)
-      ?.label || '';
+  const invalidCart = cartItems.some((item) => getRentalItemError(item));
 
   return (
     <div className="checkout-page">
       <Header />
       <main className="checkout-main">
         <div className="checkout-container">
-          {confirmation ? (
-            <section className="checkout-confirmation" role="status">
-              <span className="checkout-confirmation-icon">
-                <CheckCircle2 size={32} />
-              </span>
-              <p className="checkout-eyebrow">Demo order confirmed</p>
-              <h1>Thanks, {confirmation.address.fullName}!</h1>
-              <p className="checkout-confirmation-copy">
-                Your LEASYT prototype order has been placed. No payment was
-                processed.
-              </p>
-              <div className="checkout-confirmation-details">
-                <div>
-                  <span>Order reference</span>
-                  <strong>{confirmation.id}</strong>
-                </div>
-                <div>
-                  <span>Payment selection</span>
-                  <strong>{selectedPaymentLabel}</strong>
-                </div>
-                <div>
-                  <span>Delivery address</span>
-                  <strong>
-                    {confirmation.address.addressLine1},{' '}
-                    {confirmation.address.locality}, Bengaluru{' '}
-                    {confirmation.address.pinCode}
-                  </strong>
-                </div>
-                <div>
-                  <span>Estimated total</span>
-                  <strong>
-                    {formatCurrency(confirmation.totals.estimatedTotalPayable)}
-                  </strong>
-                </div>
-              </div>
-              <p className="checkout-demo-note">
-                This confirmation is for frontend demonstration only. Booking,
-                delivery, and payment are not submitted to a service.
-              </p>
-              {checkoutError && (
-                <p className="checkout-error-banner" role="alert">
-                  {checkoutError}
-                </p>
-              )}
-              <Link to="/" className="checkout-primary-button">
-                Continue Shopping
-              </Link>
-            </section>
-          ) : cartItems.length === 0 ? (
+          {cartItems.length === 0 ? (
             <section className="checkout-empty">
               <span className="checkout-empty-icon">
                 <MapPin size={28} />
@@ -274,6 +300,17 @@ function Checkout() {
                         {errors.fullName && (
                           <small id="checkout-full-name-error" role="alert">{errors.fullName}</small>
                         )}
+                      </label>
+
+                      <label className="checkout-field" htmlFor="checkout-email">
+                        <span>Account email</span>
+                        <input
+                          id="checkout-email"
+                          type="email"
+                          value={user.email}
+                          readOnly
+                          aria-readonly="true"
+                        />
                       </label>
 
                       <label className="checkout-field" htmlFor="checkout-phone">
@@ -373,8 +410,70 @@ function Checkout() {
                         {errors.pinCode && (
                           <small id="checkout-pin-code-error" role="alert">{errors.pinCode}</small>
                         )}
+                        <small className="checkout-field-hint">
+                          Demo validation accepts Bengaluru-area PIN prefixes 560 and 562;
+                          delivery availability is not checked.
+                        </small>
                       </label>
                     </div>
+                  </section>
+
+                  <section className="checkout-card">
+                    <div className="checkout-section-heading">
+                      <span className="checkout-section-icon">
+                        <ShieldCheck size={18} />
+                      </span>
+                      <div>
+                        <h2>Government ID (optional demo UI)</h2>
+                        <p>
+                          No identity document is required for this prototype checkout.
+                        </p>
+                      </div>
+                    </div>
+                    <label className="checkout-field checkout-id-upload" htmlFor="checkout-id-file">
+                      <span>Choose a PDF, JPG, or PNG (maximum 5 MB)</span>
+                      <input
+                        ref={idFileInputRef}
+                        id="checkout-id-file"
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                        onChange={handleIdFileChange}
+                        aria-invalid={Boolean(idFileError)}
+                        aria-describedby={
+                          idFileError
+                            ? 'checkout-id-error checkout-id-privacy'
+                            : 'checkout-id-privacy'
+                        }
+                      />
+                      {idFileName && (
+                        <small className="checkout-file-name" role="status">
+                          Selected for this page only: {idFileName}
+                        </small>
+                      )}
+                      {idFileError && (
+                        <small
+                          id="checkout-id-error"
+                          className="checkout-field-error"
+                          role="alert"
+                        >
+                          {idFileError}
+                        </small>
+                      )}
+                    </label>
+                    {(idFileError || idFileName) && (
+                      <button
+                        type="button"
+                        className="checkout-file-remove"
+                        onClick={handleRemoveIdFile}
+                      >
+                        Remove selected file
+                      </button>
+                    )}
+                    <p id="checkout-id-privacy" className="checkout-id-privacy">
+                      Privacy: this file is never uploaded, saved with your order,
+                      or stored in browser storage. It is cleared when you leave
+                      checkout. Avoid selecting real identity documents in this demo.
+                    </p>
                   </section>
 
                   <section className="checkout-card">
@@ -435,6 +534,10 @@ function Checkout() {
                               {item.days} {item.days === 1 ? 'day' : 'days'}
                             </p>
                             <p>
+                              {formatCurrency(item.dailyPrice)} / day · Sample
+                              deposit {formatCurrency(item.deposit)} / unit
+                            </p>
+                            <p>
                               {formatRentalDate(item.startDate)} –{' '}
                               {calculateRentalEndDate(item.startDate, item.days)}
                             </p>
@@ -465,8 +568,8 @@ function Checkout() {
                       </div>
                       <div className="checkout-deposit-row">
                         <span>
-                          Refundable security deposit
-                          <small>Refunded after return inspection</small>
+                          Sample security deposit estimate
+                          <small>No deposit is collected or refunded in this demo.</small>
                         </span>
                         <strong>{formatCurrency(totals.totalSecurityDeposit)}</strong>
                       </div>
@@ -484,9 +587,18 @@ function Checkout() {
                     {checkoutError && (
                       <p className="checkout-error-banner" role="alert">{checkoutError}</p>
                     )}
+                    {invalidCart && (
+                      <p className="checkout-error-banner" role="alert">
+                        Rental details are invalid. Return to your cart to correct them.
+                      </p>
+                    )}
 
-                    <button type="submit" className="checkout-primary-button">
-                      Place demo order
+                    <button
+                      type="submit"
+                      className="checkout-primary-button"
+                      disabled={isSubmitting || invalidCart || Boolean(idFileError)}
+                    >
+                      {isSubmitting ? 'Saving demo order…' : 'Place demo order'}
                     </button>
                     <p className="checkout-terms-note">
                       By placing this demo order, you acknowledge that no booking
