@@ -2,6 +2,7 @@ import HowItWorks from './components/HowItWorks';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import RequireAuth from './components/RequireAuth';
 import { AuthProvider } from './context/AuthContext';
+import { AssistantProvider } from './assistant/AssistantContext';
 import Home from './pages/Home';
 import Help from './pages/Help';
 import About from './pages/About';
@@ -30,33 +31,35 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <div className="app">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/about" element={<About />} />
-            <Route path="/contact" element={<Contact />} />
-            <Route path="/careers" element={<Careers />} />
-            <Route path="/faqs" element={<Faqs />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/privacy" element={<Privacy />} />
-            <Route path="/refund" element={<Refund />} />
-            <Route path="/how-it-works" element={<HowItWorks />} />
-            <Route path="/help" element={<Help />} />
-            <Route path="/search" element={<SearchResults />} />
-            <Route path="/cart" element={<RequireAuth><Cart /></RequireAuth>} />
-            <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
-            <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
-            <Route path="/my-orders" element={<RequireAuth><MyOrders /></RequireAuth>} />
-            <Route path="/orders/:orderId" element={<RequireAuth><OrderDetails /></RequireAuth>} />
-            <Route path="/order-confirmation/:orderId" element={<RequireAuth><OrderConfirmation /></RequireAuth>} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/forgot-password" element={<ForgotPassword />} />
-            <Route path="/products/:productId" element={<ProductDetails />} />
-            <Route path="/categories/:categorySlug" element={<CategoryPage />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </div>
+        <AssistantProvider>
+          <div className="app">
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="/careers" element={<Careers />} />
+              <Route path="/faqs" element={<Faqs />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/refund" element={<Refund />} />
+              <Route path="/how-it-works" element={<HowItWorks />} />
+              <Route path="/help" element={<Help />} />
+              <Route path="/search" element={<SearchResults />} />
+              <Route path="/cart" element={<RequireAuth><Cart /></RequireAuth>} />
+              <Route path="/checkout" element={<RequireAuth><Checkout /></RequireAuth>} />
+              <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
+              <Route path="/my-orders" element={<RequireAuth><MyOrders /></RequireAuth>} />
+              <Route path="/orders/:orderId" element={<RequireAuth><OrderDetails /></RequireAuth>} />
+              <Route path="/order-confirmation/:orderId" element={<RequireAuth><OrderConfirmation /></RequireAuth>} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/products/:productId" element={<ProductDetails />} />
+              <Route path="/categories/:categorySlug" element={<CategoryPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </div>
+        </AssistantProvider>
       </AuthProvider>
     </BrowserRouter>
   );

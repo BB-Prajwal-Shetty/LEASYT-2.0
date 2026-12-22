@@ -1,4 +1,4 @@
-import { PRODUCTS } from '../data/categoryData';
+import { PRODUCTS } from '../data/categoryData.js';
 
 function getSearchValues(value) {
   if (typeof value === 'string' || typeof value === 'number') {

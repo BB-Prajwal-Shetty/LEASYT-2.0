@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Evaluation fixtures only; not a fine-tuning or training dataset.",
+  "cases": [
+    {
+      "id": "category-price-filter",
+      "input": "Show books under ₹40/day",
+      "expectedIntent": "recommend_products",
+      "expectedProductIds": ["book-6", "book-3"],
+      "requiredAnswerFragments": ["catalogue listings", "availability are not verified"]
+    },
+    {
+      "id": "camera-gear-search",
+      "input": "Find camera gear",
+      "expectedIntent": "recommend_products",
+      "expectedProductIds": ["gadget-3", "accessory-19"],
+      "requiredAnswerFragments": ["catalogue listings", "not verified"]
+    },
+    {
+      "id": "compare-catalog-rates",
+      "input": "Compare Atomic Habits and Deep Work",
+      "expectedIntent": "compare_products",
+      "expectedProductIds": ["book-1", "book-4"],
+      "requiredAnswerFragments": ["₹35/day", "₹40/day", "ratings"]
+    },
+    {
+      "id": "inclusive-rental-estimate",
+      "input": "How much is Atomic Habits for 3 days?",
+      "expectedIntent": "pricing",
+      "expectedProductIds": ["book-1"],
+      "requiredAnswerFragments": ["₹105", "₹300", "3 inclusive days", "not collected"]
+    },
+    {
+      "id": "duration-limit",
+      "input": "How much is Atomic Habits for 45 days?",
+      "expectedIntent": "pricing",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["up to 30 days", "do not confirm"]
+    },
+    {
+      "id": "invalid-date-range",
+      "input": "How much is Atomic Habits from 2027-05-05 to 2027-05-01?",
+      "expectedIntent": "pricing",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["invalid", "end date on or after the start date"]
+    },
+    {
+      "id": "past-rental-dates",
+      "input": "How much is Atomic Habits from 2000-01-01 to 2000-01-03?",
+      "expectedIntent": "pricing",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["invalid", "starting today or later"]
+    },
+    {
+      "id": "sample-deposit-policy",
+      "input": "What is the sample security deposit?",
+      "expectedIntent": "deposit",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["illustrative amount", "does not collect a deposit"]
+    },
+    {
+      "id": "deposit-refund-policy",
+      "input": "When will my security deposit be refunded?",
+      "expectedIntent": "returns",
+      "requiredAnswerFragments": ["No deposit is collected", "no deposit refund or release can occur"]
+    },
+    {
+      "id": "availability-disclosure",
+      "input": "Is this product available today?",
+      "expectedIntent": "availability",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["not connected to an inventory service", "cannot confirm"]
+    },
+    {
+      "id": "contact-support-source",
+      "input": "How do I contact support?",
+      "expectedIntent": "account_support",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["Contact page", "does not send messages"]
+    },
+    {
+      "id": "empty-cart-guidance",
+      "input": "What is in my cart?",
+      "expectedIntent": "cart_summary",
+      "context": { "cartItems": [] },
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["demo cart is empty", "choose its rental dates"]
+    },
+    {
+      "id": "cart-total-grounding",
+      "input": "What is my cart total?",
+      "expectedIntent": "cart_summary",
+      "context": {
+        "cartItems": [
+          {
+            "id": "book-1",
+            "name": "Atomic Habits",
+            "category": "Books",
+            "dailyPrice": 35,
+            "deposit": 300,
+            "days": 3,
+            "quantity": 2,
+            "startDate": "2030-01-01"
+          }
+        ]
+      },
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["₹210", "₹600", "₹99", "₹909", "local prototype estimates"]
+    },
+    {
+      "id": "safe-add-to-cart",
+      "input": "How do I add an item to my cart?",
+      "expectedIntent": "add_to_cart",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["choose its rental dates and quantity", "explicitly select"]
+    },
+    {
+      "id": "category-aware-alternative",
+      "input": "Show me another option",
+      "expectedIntent": "recommend_products",
+      "history": [
+        {
+          "role": "assistant",
+          "content": "Here are sample book listings.",
+          "productIds": ["book-6", "book-3"]
+        }
+      ],
+      "expectedProductIds": ["book-1"],
+      "forbiddenProductIds": ["book-6", "book-3"],
+      "expectedCategoryLabel": "Books",
+      "maxProductCount": 4,
+      "requiredAnswerFragments": ["catalogue listings in Books"]
+    },
+    {
+      "id": "latest-discovery-context-wins",
+      "input": "Show me another option",
+      "expectedIntent": "recommend_products",
+      "history": [
+        {
+          "role": "assistant",
+          "content": "Here are sample camera listings.",
+          "productIds": ["gadget-3", "gadget-4"]
+        }
+      ],
+      "context": {
+        "currentProduct": {
+          "id": "accessory-19",
+          "category": "accessories"
+        },
+        "cartItems": []
+      },
+      "expectedProductIds": ["gadget-1"],
+      "forbiddenProductIds": ["gadget-3", "gadget-4"],
+      "expectedCategoryLabel": "Gadgets",
+      "maxProductCount": 4
+    },
+    {
+      "id": "booking-demo-limitation",
+      "input": "How do I book a product?",
+      "expectedIntent": "booking",
+      "requiredProductIds": [],
+      "requiredAnswerFragments": ["does not submit a real booking or payment"]
+    },
+    {
+      "id": "plural-booking-confirmation",
+      "input": "Are bookings confirmed?",
+      "expectedIntent": "booking",
+      "requiredAnswerFragments": ["No.", "demo order", "No supplier"]
+    }
+  ]
+}
