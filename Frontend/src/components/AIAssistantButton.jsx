@@ -15,7 +15,7 @@ import { useAssistant } from '../assistant/AssistantContext.jsx';
 import { ASSISTANT_SERVICE_MODE } from '../assistant/assistantService.js';
 import { readCart } from '../utils/cart.js';
 import AssistantProductCard from './AssistantProductCard.jsx';
-import mascot from '../assets/jinjurli-companion.svg';
+import mascot from '../assets/Jinjurli.webp';
 import './AIAssistantButton.css';
 
 function formatTime(value) {
