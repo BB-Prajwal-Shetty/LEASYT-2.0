@@ -1,3 +1,5 @@
+import { STATUS_LABELS } from './orderLabels.js';
+
 export const ORDERS_STORAGE_KEY = 'leasyt_orders';
 
 const REQUEST_STATUS_BY_TYPE = {
@@ -5,6 +7,9 @@ const REQUEST_STATUS_BY_TYPE = {
   extension: 'demo-extension-requested',
   return: 'demo-return-requested',
 };
+const REQUEST_TYPE_BY_STATUS = Object.fromEntries(
+  Object.entries(REQUEST_STATUS_BY_TYPE).map(([type, status]) => [status, type])
+);
 
 export function normalizeOrderEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -65,6 +70,50 @@ function readStoredOrders() {
   } catch {
     return [];
   }
+}
+
+export function getAllDemoOrders() {
+  return readStoredOrders();
+}
+
+export function getDemoOrderById(orderId) {
+  if (typeof orderId !== 'string' || !orderId.trim()) return null;
+  return readStoredOrders().find((order) => order.id === orderId) || null;
+}
+
+export function updateDemoOrderStatus(orderId, status) {
+  if (typeof orderId !== 'string' || !orderId.trim()) {
+    throw new Error('A valid demo order reference is required.');
+  }
+  if (typeof status !== 'string' || !Object.hasOwn(STATUS_LABELS, status)) {
+    throw new Error('Choose a supported demo order status.');
+  }
+
+  const orders = readStoredOrders();
+  const orderIndex = orders.findIndex((order) => order.id === orderId);
+  if (orderIndex < 0) throw new Error('This demo order could not be found.');
+
+  const order = orders[orderIndex];
+  const { customerRequest, ...orderWithoutRequest } = order;
+  const requestType = REQUEST_TYPE_BY_STATUS[status];
+  const updatedOrder = requestType
+    ? {
+        ...orderWithoutRequest,
+        status,
+        customerRequest: {
+          type: requestType,
+          status: 'demo-requested',
+          createdAt:
+            customerRequest?.type === requestType && customerRequest.createdAt
+              ? customerRequest.createdAt
+              : new Date().toISOString(),
+        },
+      }
+    : { ...orderWithoutRequest, status };
+
+  orders[orderIndex] = updatedOrder;
+  localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  return updatedOrder;
 }
 
 export function saveOrder(order, userEmail) {

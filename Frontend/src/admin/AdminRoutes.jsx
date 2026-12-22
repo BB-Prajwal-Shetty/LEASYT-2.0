@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import AdminDashboard from './AdminDashboard';
 import AdminLayout from './AdminLayout';
 import AdminLogin from './AdminLogin';
+import AdminOrderDetails from './AdminOrderDetails';
+import AdminOrders from './AdminOrders';
 import AdminPlaceholder from './AdminPlaceholder';
 import AdminRouteGuard from './AdminRouteGuard';
 import { AdminSessionProvider } from './AdminSessionContext';
@@ -15,15 +17,8 @@ function AdminRoutes() {
         <Route element={<AdminRouteGuard />}>
           <Route element={<AdminLayout />}>
             <Route index element={<AdminDashboard />} />
-            <Route
-              path="orders"
-              element={
-                <AdminPlaceholder
-                  title="Orders"
-                  description="The order list, details, and demo status controls are planned for a later batch."
-                />
-              }
-            />
+            <Route path="orders" element={<AdminOrders />} />
+            <Route path="orders/:orderId" element={<AdminOrderDetails />} />
             <Route
               path="products"
               element={
