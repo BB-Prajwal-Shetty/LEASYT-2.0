@@ -10,6 +10,14 @@
       "requiredAnswerFragments": ["catalogue listings", "availability are not verified"]
     },
     {
+      "id": "book-recommendation-not-booking",
+      "input": "Recommend a book to rent",
+      "expectedIntent": "recommend_products",
+      "expectedProductIds": ["book-1"],
+      "expectedCategoryLabel": "Books",
+      "requiredAnswerFragments": ["matching catalogue listings in Books", "availability are not verified"]
+    },
+    {
       "id": "camera-gear-search",
       "input": "Find camera gear",
       "expectedIntent": "recommend_products",

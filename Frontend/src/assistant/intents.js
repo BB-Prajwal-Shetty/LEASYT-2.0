@@ -9,7 +9,7 @@ const INTENT_RULES = [
   ['payment', /\b(payment|pay|upi|phonepe|google pay|paytm|card|cash on delivery|transaction)\b/i],
   ['rental_duration', /\b(how long|duration|inclusive|rental period|number of days)\b/i],
   ['pricing', /\b(how much|price|pricing|cost|costs|estimate|quote|₹|rupees|per day|daily rate)\b/i],
-  ['booking', /\b(book(?:ing|ings|ed)?|checkout|place an order|orders?|order process|confirmation|reserve)\b/i],
+  ['booking', /\b(book(?:ing|ings|ed)|checkout|place an order|orders?|order process|confirmation|reserve)\b|\bhow (?:do|can) (?:i|we|you) book\b|\bhow to book\b/i],
   ['how_it_works', /\b(how does leasyt work|how it works|what is leasyt|what do you do)\b/i],
   ['recommend_products', /\b(recommend|suggest|looking for|find|search|show(?: me)?|browse|want|need|looking to rent|best|top|popular|cheapest|affordable)\b/i],
   ['greeting', /^\s*(hi|hello|hey|good morning|good afternoon|good evening)\b/i],

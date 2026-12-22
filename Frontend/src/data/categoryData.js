@@ -86,8 +86,7 @@ export const PRODUCTS = [
     category: 'books',
     categoryLabel: 'Books',
     pricePerDay: 40,
-    image:
-      'https://cdn11.bigcommerce.com/s-igquupw3/images/stencil/1280x1280/products/401898/40677631/9781455586691__65239.1779321683.jpg?c=2',
+    image: 'https://covers.openlibrary.org/b/isbn/9781455586691-L.jpg',
   },
   {
     id: 'book-5',

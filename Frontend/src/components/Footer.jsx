@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
-import { Instagram, Twitter, Facebook, Mail, Phone, MapPin } from 'lucide-react';
+import { Mail, Phone, MapPin } from 'lucide-react';
 import './Footer.css';
+
+const currentYear = new Date().getFullYear();
 
 function Footer() {
   return (
@@ -14,17 +16,6 @@ function Footer() {
             A Bengaluru-focused demo catalogue for books, costumes, jewellery,
             gadgets and accessories.
           </p>
-          <div className="footer-social">
-            <a href="https://www.instagram.com/prajwal_._shetty__/" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
-              <Instagram size={20} />
-            </a>
-            <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" aria-label="Twitter">
-              <Twitter size={20} />
-            </a>
-            <a href="https://facebook.com" target="_blank" rel="noopener noreferrer" aria-label="Facebook">
-              <Facebook size={20} />
-            </a>
-          </div>
         </div>
 
         <div className="footer-links">
@@ -66,7 +57,7 @@ function Footer() {
 
       <div className="footer-bottom">
         <div className="container">
-          <p>&copy; {new Date().getFullYear()} LEASYT. All rights reserved.</p>
+          <p>&copy; {currentYear} LEASYT. All rights reserved.</p>
         </div>
       </div>
     </footer>

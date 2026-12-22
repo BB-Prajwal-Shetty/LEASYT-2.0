@@ -25,7 +25,7 @@
 
 .delivery-content {
   flex: 1;
-  min-width: 240px;
+  min-width: 0;
 }
 
 .delivery-content h2 {
