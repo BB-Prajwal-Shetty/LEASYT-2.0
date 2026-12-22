@@ -252,7 +252,10 @@ function Checkout() {
                       </span>
                       <div>
                         <h2>Delivery address</h2>
-                        <p>Delivery is currently available in Bengaluru only.</p>
+                        <p>
+                          This demo validates Bengaluru PIN codes but does not
+                          check live delivery availability.
+                        </p>
                       </div>
                     </div>
 

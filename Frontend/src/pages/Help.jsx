@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ChevronDown,
   CreditCard,
@@ -18,7 +18,7 @@ import {
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
-import './Help.css';
+import './help.css';
 
 const HELP_CATEGORIES = [
   {
@@ -30,25 +30,25 @@ const HELP_CATEGORIES = [
   {
     id: 'payments-pricing',
     label: 'Payments & Pricing',
-    description: 'Security deposits and prototype checkout payment options.',
+    description: 'Sample estimates and prototype checkout options.',
     icon: CreditCard,
   },
   {
     id: 'delivery',
     label: 'Delivery',
-    description: 'Delivery availability and estimated windows across Bengaluru.',
+    description: 'Demo information; live delivery is not connected.',
     icon: Truck,
   },
   {
     id: 'returns-refunds',
     label: 'Returns & Refunds',
-    description: 'Returning items, damage checks, and deposit refund policies.',
+    description: 'Demo information; returns and refunds are not connected.',
     icon: RotateCcw,
   },
   {
     id: 'account-verification',
-    label: 'Account & Verification',
-    description: 'Account requirements and government ID verification.',
+    label: 'Account & Sign-in',
+    description: 'Demo account requirements and sign-in.',
     icon: ShieldCheck,
   },
 ];
@@ -60,7 +60,7 @@ const FAQS = [
     categoryLabel: 'Renting & Booking',
     question: 'How does LEASYT work?',
     answer:
-      'LEASYT is a Bengaluru-focused online rental platform. You browse available items, choose a rental duration, sign in and provide booking details along with a government ID upload, and proceed through the prototype checkout flow. After your rental period ends, you return the item and any security deposit refund is handled subject to our return and damage policies.',
+      'This frontend demo lets you browse sample products, choose rental dates, sign in with a local demo account, and review a prototype checkout. It does not check live inventory, collect identity documents or submit a booking or payment.',
   },
   {
     id: 'faq-categories',
@@ -68,7 +68,7 @@ const FAQS = [
     categoryLabel: 'Renting & Booking',
     question: 'Which rental categories are available?',
     answer:
-      'LEASYT currently offers five main rental categories: Books, Costumes, Jewellery, Gadgets, and Accessories. You can browse each category directly from the navigation menu or category pages.',
+      'The demo catalogue contains Books, Costumes, Jewellery, Gadgets, and Accessories. These sample listings do not represent live inventory or product availability.',
   },
   {
     id: 'faq-how-to-rent',
@@ -76,31 +76,31 @@ const FAQS = [
     categoryLabel: 'Renting & Booking',
     question: 'How do I rent a product?',
     answer:
-      'Open a category page, find a product you want to rent, choose your rental duration, sign in to your account, enter your booking details, upload a government ID, and proceed through the prototype checkout steps.',
+      'Open a category page, choose a product and rental dates, sign in to the local demo account, and review the prototype checkout. The checkout does not submit a real booking or payment.',
   },
   {
     id: 'faq-duration',
     category: 'renting-booking',
     categoryLabel: 'Renting & Booking',
-    question: 'Can I choose my rental duration?',
+    question: 'Can I choose rental dates?',
     answer:
-      'Yes. You can select the rental period that fits your needs during booking, with rental pricing shown on a per-day basis so you can easily understand the daily rate.',
+      'Choose rental dates on a product page to preview an estimate based on sample daily pricing. The checkout is a prototype and does not submit a booking.',
   },
   {
     id: 'faq-account-required',
     category: 'account-verification',
-    categoryLabel: 'Account & Verification',
-    question: 'Is an account required to book?',
+    categoryLabel: 'Account & Sign-in',
+    question: 'Is an account required to use checkout?',
     answer:
-      'Yes. Signing in is required before placing a booking so your booking details and verification information stay linked to your rental request.',
+      'Sign-in is required to view the demo cart and checkout. It uses a local demo account and does not submit a real booking.',
   },
   {
     id: 'faq-government-id',
     category: 'account-verification',
-    categoryLabel: 'Account & Verification',
-    question: 'Why is government ID required?',
+    categoryLabel: 'Account & Sign-in',
+    question: 'Does this demo collect a government ID?',
     answer:
-      'A government ID upload is requested during the booking process to help verify renter identity and support safer, more trustworthy rentals for items offered on the platform.',
+      'No. The current frontend does not request or store identity documents. Do not send sensitive documents through this demo.',
   },
   {
     id: 'faq-delivery-bengaluru',
@@ -108,15 +108,15 @@ const FAQS = [
     categoryLabel: 'Delivery',
     question: 'How does delivery work in Bengaluru?',
     answer:
-      'LEASYT is focused on Bengaluru and serves eligible locations across the city. Once a booking is placed, delivery availability and timing depend on your location and the specific order.',
+      'The demo checkout accepts Bengaluru PIN codes, but it does not check delivery serviceability or submit an order. No real delivery availability or timing is confirmed.',
   },
   {
     id: 'faq-three-hour-delivery',
     category: 'delivery',
     categoryLabel: 'Delivery',
-    question: 'Is three-hour delivery available everywhere?',
+    question: 'Is delivery available through this demo?',
     answer:
-      'No. Three-hour delivery is only an estimated window for eligible Bengaluru locations and eligible orders—it is not available everywhere and is not guaranteed.',
+      'No. Delivery is not connected to a live service in this frontend, so no delivery window or service area can be confirmed.',
   },
   {
     id: 'faq-security-deposit',
@@ -124,7 +124,7 @@ const FAQS = [
     categoryLabel: 'Payments & Pricing',
     question: 'What is a security deposit?',
     answer:
-      'A security deposit is a refundable amount collected as part of a rental booking to safeguard against damage or return policy issues. It is separate from the daily rental price.',
+      'The demo shows a sample security deposit separately from the rental estimate. No deposit is collected, and the frontend does not handle refunds.',
   },
   {
     id: 'faq-deposit-refund',
@@ -132,7 +132,7 @@ const FAQS = [
     categoryLabel: 'Returns & Refunds',
     question: 'When is the security deposit refunded?',
     answer:
-      'Security deposit refunds are handled after the rented product is returned and are subject to LEASYT return and damage policies. Exact eligibility and refund outcomes depend on the condition of the returned item.',
+      'The current demo does not collect deposits or process returns and refunds. Any actual refund timing or eligibility must be defined before a live rental service launches.',
   },
   {
     id: 'faq-product-damaged',
@@ -140,7 +140,7 @@ const FAQS = [
     categoryLabel: 'Returns & Refunds',
     question: 'What happens if a rented product is damaged?',
     answer:
-      'If a rented product is returned damaged, the matter is handled under LEASYT return and damage policies, which can affect your security deposit refund. Please contact support if you notice any issue with a rented item.',
+      'The current demo does not process rentals, returns, or damage claims. A live service will need an approved returns and damage policy.',
   },
   {
     id: 'faq-payment-methods',
@@ -148,14 +148,20 @@ const FAQS = [
     categoryLabel: 'Payments & Pricing',
     question: 'Which payment methods are supported?',
     answer:
-      'Payment options on LEASYT are currently part of a prototype user interface for demonstration purposes. Live payment processing is not active on this version, and no real transactions are charged.',
+      'Payment options in LEASYT are part of a prototype interface only. No payment is collected and no real transaction is processed.',
   },
 ];
 
 function Help() {
+  const location = useLocation();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [openFaqId, setOpenFaqId] = useState(FAQS[0].id);
+
+  useEffect(() => {
+    if (!location.hash) return;
+    document.querySelector(location.hash)?.scrollIntoView({ block: 'start' });
+  }, [location.hash]);
 
   const categoryCounts = useMemo(() => {
     const counts = {};
@@ -230,8 +236,8 @@ function Help() {
             </h1>
 
             <p className="help-hero__subtitle">
-              Find clear answers about renting, booking, delivery in Bengaluru,
-              returns, deposits, and account verification on LEASYT.
+              Find answers about this frontend demo, including its sample
+              catalogue, rental estimates, and prototype checkout.
             </p>
 
             <div className="help-search" role="search">
@@ -462,8 +468,8 @@ function Help() {
                   Still need help?
                 </h2>
                 <p className="help-section__description">
-                  Reach out to our Bengaluru support team directly using the
-                  email or phone number below, or revisit our{' '}
+                  Contact details for the demo are below; support requests are
+                  not handled through this frontend. You can also revisit our{' '}
                   <Link to="/how-it-works" className="help-inline-link">
                     How It Works
                   </Link>{' '}

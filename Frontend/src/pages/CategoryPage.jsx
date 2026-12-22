@@ -248,7 +248,7 @@ return (
                 <p className="leasyt-toolbar__count" aria-live="polite">
                   Showing <strong>{shownCount}</strong> of{' '}
                   <strong>{totalCount}</strong>{' '}
-                  {totalCount === 1 ? 'product' : 'products'}
+                  {totalCount === 1 ? 'demo product' : 'demo products'}
                 </p>
               </div>
 

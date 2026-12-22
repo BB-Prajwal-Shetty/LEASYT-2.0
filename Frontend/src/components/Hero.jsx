@@ -32,7 +32,7 @@ const banners = [
     id: 'savings',
     eyebrow: 'Sample offer',
     title: 'Up to 80% Off',
-    text: 'Illustrative savings for this preview. Each product page shows the live rental price.',
+    text: 'Illustrative savings for this preview. Each product page shows a sample rental price.',
     cta: 'Browse books',
     to: '/categories/books',
     image:

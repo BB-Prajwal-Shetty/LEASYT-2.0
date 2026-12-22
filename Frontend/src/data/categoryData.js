@@ -4,8 +4,8 @@ export const CATEGORIES = {
     name: 'Books',
     eyebrow: 'Bengaluru Reading Library',
     description:
-      'Rent bestselling non-fiction, engineering classics, and curated reads without cluttering your shelf. Delivered across Indiranagar, Koramangala, HSR Layout, and beyond.',
-    deliveryNote: 'Standard delivery within 24 hours across Bengaluru',
+      'Browse sample listings for general reading and study. Product descriptions, condition, pricing, and availability are illustrative and not verified.',
+    deliveryNote: 'Delivery availability is not connected in this demo',
     priceStep: 10,
   },
   costumes: {
@@ -13,8 +13,8 @@ export const CATEGORIES = {
     name: 'Costumes',
     eyebrow: 'Occasion & Festive Wardrobe',
     description:
-      'From wedding sherwanis and Banarasi lehengas to classic tuxedos and themed party wear—professionally dry-cleaned, tailored, and ready to wear.',
-    deliveryNote: 'Dry-cleaned & steam-pressed before every rental',
+      'Browse sample occasion-wear listings. Product descriptions, condition, cleaning, sizing, pricing, and availability are illustrative and not verified.',
+    deliveryNote: 'Cleaning and delivery services are not connected in this demo',
     priceStep: 50,
   },
   jewellery: {
@@ -22,8 +22,8 @@ export const CATEGORIES = {
     name: 'Jewellery',
     eyebrow: 'Bridal & Statement Pieces',
     description:
-      'Complete your festive or wedding look with curated temple jewellery, Kundan chokers, pearl strands, and statement earrings at a fraction of retail cost.',
-    deliveryNote: 'Sanitised & sealed in velvet travel cases',
+      'Browse sample jewellery listings for festive and occasion styling. Product details, condition, hygiene, pricing, and availability are illustrative and not verified.',
+    deliveryNote: 'Product handling and delivery are not connected in this demo',
     priceStep: 50,
   },
   gadgets: {
@@ -31,8 +31,8 @@ export const CATEGORIES = {
     name: 'Gadgets',
     eyebrow: 'Creator & Everyday Tech',
     description:
-      'Try flagship mirrorless cameras, vlogging kits, consoles, and projectors for your next trip, event, or weekend project before committing to a purchase.',
-    deliveryNote: 'Tested, charged & backed by rental protection',
+      'Browse sample listings for cameras, creator gear, consoles, and projectors. Product specifications, condition, pricing, and availability are illustrative and not verified.',
+    deliveryNote: 'Testing, rental protection, and delivery are not connected in this demo',
     priceStep: 50,
   },
   accessories: {
@@ -40,8 +40,8 @@ export const CATEGORIES = {
     name: 'Accessories',
     eyebrow: 'Travel & Lifestyle Essentials',
     description:
-      'Upgrade your commute, weekend getaway, or evening outing with durable cabin luggage, handcrafted leather bags, polarised eyewear, and evening clutches.',
-    deliveryNote: 'Quality-checked with flexible daily extensions',
+      'Browse sample travel and lifestyle accessory listings. Product descriptions, condition, pricing, and availability are illustrative and not verified.',
+    deliveryNote: 'Product checks and delivery are not connected in this demo',
     priceStep: 20,
   },
 };

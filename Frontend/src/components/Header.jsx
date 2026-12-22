@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { CART_CHANGE_EVENT, readCart } from '../utils/cart';
 import {
   Search,
   ShoppingCart,
@@ -24,6 +25,14 @@ const categories = [
   { name: 'Accessories', icon: Watch, path: '/categories/accessories' },
 ];
 
+function getCartItemCount() {
+  return readCart([]).reduce(
+    (count, item) =>
+      count + (Number.isFinite(item.quantity) ? item.quantity : 0),
+    0
+  );
+}
+
 function Header() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
@@ -31,21 +40,57 @@ function Header() {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [cartCount, setCartCount] = useState(getCartItemCount);
+  const categoryTriggerRef = useRef(null);
+  const categoryMenuRef = useRef(null);
+  const mobileSearchInputRef = useRef(null);
+
+  useEffect(() => {
+    const updateCartCount = () => setCartCount(getCartItemCount());
+    window.addEventListener(CART_CHANGE_EVENT, updateCartCount);
+    window.addEventListener('storage', updateCartCount);
+    return () => {
+      window.removeEventListener(CART_CHANGE_EVENT, updateCartCount);
+      window.removeEventListener('storage', updateCartCount);
+    };
+  }, []);
 
   const toggleMobileMenu = () => {
     setMobileMenuOpen(!mobileMenuOpen);
     setCategoriesOpen(false);
   };
 
-  const handleSearch = (e) => {
-  e.preventDefault();
-  const query = searchQuery.trim();
+  const openMobileSearch = () => {
+    setMobileMenuOpen(true);
+    setCategoriesOpen(false);
+    window.requestAnimationFrame(() => mobileSearchInputRef.current?.focus());
+  };
 
-  if (query) {
-    navigate(`/search?q=${encodeURIComponent(query)}`);
-    setMobileMenuOpen(false);
-  }
-};
+  const handleCategoryMenuKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      setCategoriesOpen(false);
+      categoryTriggerRef.current?.focus();
+    } else if (
+      event.key === 'ArrowDown' &&
+      event.target === categoryTriggerRef.current
+    ) {
+      event.preventDefault();
+      setCategoriesOpen(true);
+      window.requestAnimationFrame(() =>
+        categoryMenuRef.current?.querySelector('a')?.focus()
+      );
+    }
+  };
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    const query = searchQuery.trim();
+
+    if (query) {
+      navigate(`/search?q=${encodeURIComponent(query)}`);
+      setMobileMenuOpen(false);
+    }
+  };
 
   const handleLogout = () => {
     logout();
@@ -77,13 +122,30 @@ function Header() {
             className="header-nav-item dropdown"
             onMouseEnter={() => setCategoriesOpen(true)}
             onMouseLeave={() => setCategoriesOpen(false)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                setCategoriesOpen(false);
+              }
+            }}
+            onKeyDown={handleCategoryMenuKeyDown}
           >
-            <button className="header-nav-link">
+            <button
+              ref={categoryTriggerRef}
+              type="button"
+              className="header-nav-link"
+              aria-expanded={categoriesOpen}
+              aria-controls="header-category-menu"
+              onClick={() => setCategoriesOpen(true)}
+            >
               Categories
               <ChevronDown size={16} />
             </button>
             {categoriesOpen && (
-              <div className="dropdown-menu">
+              <div
+                ref={categoryMenuRef}
+                id="header-category-menu"
+                className="dropdown-menu"
+              >
                 {categories.map((cat) => (
                   <Link
                     key={cat.name}
@@ -170,28 +232,36 @@ function Header() {
           )}
           <Link to="/cart" className="header-cart" aria-label="Cart">
             <ShoppingCart size={22} />
-            <span className="header-cart-badge">0</span>
+            <span className="header-cart-badge">{cartCount}</span>
           </Link>
         </div>
 
         {/* Mobile icons */}
         <div className="header-mobile-actions">
-          <button className="header-mobile-search" aria-label="Search">
+          <button
+            type="button"
+            className="header-mobile-search"
+            aria-label="Open product search"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="header-mobile-menu"
+            onClick={openMobileSearch}
+          >
             <Search size={22} />
           </button>
           <Link to="/cart" className="header-cart" aria-label="Cart">
             <ShoppingCart size={22} />
-            <span className="header-cart-badge">0</span>
+            <span className="header-cart-badge">{cartCount}</span>
           </Link>
         </div>
       </div>
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="mobile-menu">
+        <div className="mobile-menu" id="header-mobile-menu">
           <form className="mobile-search" onSubmit={handleSearch}>
             <Search size={18} />
             <input
+              ref={mobileSearchInputRef}
               type="search"
               placeholder="Search products..."
               value={searchQuery}
@@ -203,14 +273,17 @@ function Header() {
           <nav className="mobile-nav">
             <div className="mobile-nav-section">
               <button
+                type="button"
                 className="mobile-nav-link mobile-categories-toggle"
                 onClick={() => setCategoriesOpen(!categoriesOpen)}
+                aria-expanded={categoriesOpen}
+                aria-controls="header-mobile-categories"
               >
                 Categories
                 <ChevronDown size={18} className={categoriesOpen ? 'rotated' : ''} />
               </button>
               {categoriesOpen && (
-                <div className="mobile-categories">
+                <div className="mobile-categories" id="header-mobile-categories">
                   {categories.map((cat) => (
                     <Link
                       key={cat.name}

@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Info,
-  RotateCcw,
   MapPin,
 } from 'lucide-react';
 import Header from '../components/Header';
@@ -31,48 +30,10 @@ import {
   FREE_DELIVERY_THRESHOLD,
   formatRentalDate,
   readCart,
+  toDateInputValue,
   writeCart,
 } from '../utils/cart';
 import './Cart.css';
-
-const INITIAL_CART_ITEMS = [
-  {
-    id: 'gad-sony-a7iv',
-    name: 'Sony Alpha A7 IV Mirrorless Camera Kit',
-    category: 'Gadgets',
-    dailyPrice: 650,
-    deposit: 2500,
-    days: 4,
-    quantity: 1,
-    startDate: '2026-12-23',
-    image:
-      'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'cos-royal-sherwani',
-    name: 'Ivory Embroidered Festive Sherwani Set',
-    category: 'Costumes',
-    dailyPrice: 420,
-    deposit: 1200,
-    days: 3,
-    quantity: 1,
-    startDate: '2026-12-24',
-    image:
-      'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=800&q=80',
-  },
-  {
-    id: 'boo-design-bundle',
-    name: 'Product Design & Architecture Hardcover Trio',
-    category: 'Books',
-    dailyPrice: 75,
-    deposit: 300,
-    days: 7,
-    quantity: 2,
-    startDate: '2026-12-22',
-    image:
-      'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=800&q=80',
-  },
-];
 
 const SAMPLE_COUPONS = {
   LEASYT10: {
@@ -95,7 +56,8 @@ function formatCurrency(amount) {
 
 function Cart() {
   const navigate = useNavigate();
-  const [cartItems, setCartItems] = useState(() => readCart(INITIAL_CART_ITEMS));
+  const [today] = useState(() => toDateInputValue(new Date()));
+  const [cartItems, setCartItems] = useState(() => readCart([]));
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponError, setCouponError] = useState('');
@@ -104,46 +66,43 @@ function Cart() {
     writeCart(cartItems);
   }, [cartItems]);
 
-  const handleQuantityChange = (id, delta) => {
+  const handleQuantityChange = (cartEntryId, delta) => {
     setCartItems((prev) =>
       prev.map((item) => {
-        if (item.id !== id) return item;
+        if (item.cartEntryId !== cartEntryId) return item;
         const nextQty = Math.min(10, Math.max(1, item.quantity + delta));
         return { ...item, quantity: nextQty };
       })
     );
   };
 
-  const handleDurationChange = (id, delta) => {
+  const handleDurationChange = (cartEntryId, delta) => {
     setCartItems((prev) =>
       prev.map((item) => {
-        if (item.id !== id) return item;
+        if (item.cartEntryId !== cartEntryId) return item;
         const nextDays = Math.min(30, Math.max(1, item.days + delta));
         return { ...item, days: nextDays };
       })
     );
   };
 
-  const handleStartDateChange = (id, newDate) => {
-    if (!newDate) return;
+  const handleStartDateChange = (cartEntryId, newDate) => {
+    if (!newDate || newDate < today) return;
     setCartItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, startDate: newDate } : item))
+      prev.map((item) =>
+        item.cartEntryId === cartEntryId ? { ...item, startDate: newDate } : item
+      )
     );
   };
 
-  const handleRemoveItem = (id) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== id));
+  const handleRemoveItem = (cartEntryId) => {
+    setCartItems((prev) =>
+      prev.filter((item) => item.cartEntryId !== cartEntryId)
+    );
   };
 
   const handleClearCart = () => {
     setCartItems([]);
-    setAppliedCoupon(null);
-    setCouponInput('');
-    setCouponError('');
-  };
-
-  const handleRestoreDemoCart = () => {
-    setCartItems(INITIAL_CART_ITEMS);
     setAppliedCoupon(null);
     setCouponInput('');
     setCouponError('');
@@ -202,7 +161,8 @@ function Cart() {
               </div>
               <h1 className="cart-title">Your Rental Cart</h1>
               <p className="cart-subtitle">
-                Review your rental dates, adjust durations, and check refundable deposits before booking.
+                Review sample rental dates, adjust durations, and preview
+                estimated costs before checkout.
               </p>
             </div>
 
@@ -214,7 +174,7 @@ function Cart() {
               <span className="cart-progress-divider" aria-hidden="true" />
               <div className="cart-progress-step">
                 <span className="cart-progress-num">2</span>
-                <span className="cart-progress-label">Delivery &amp; KYC</span>
+                <span className="cart-progress-label">Delivery details</span>
               </div>
               <span className="cart-progress-divider" aria-hidden="true" />
               <div className="cart-progress-step">
@@ -231,21 +191,14 @@ function Cart() {
               </div>
               <h2 className="cart-empty-title">Your rental cart is empty</h2>
               <p className="cart-empty-text">
-                Explore curated books, festive costumes, jewellery, gadgets, and accessories available to rent across Bengaluru.
+                Explore sample books, costumes, jewellery, gadgets, and
+                accessories in the demo catalogue.
               </p>
               <div className="cart-empty-actions">
                 <Link to="/" className="cart-browse-btn">
                   <span>Browse Products</span>
                   <ArrowRight size={18} aria-hidden="true" />
                 </Link>
-                <button
-                  type="button"
-                  className="cart-restore-btn"
-                  onClick={handleRestoreDemoCart}
-                >
-                  <RotateCcw size={16} aria-hidden="true" />
-                  <span>Load Sample Cart</span>
-                </button>
               </div>
             </section>
           ) : (
@@ -281,7 +234,7 @@ function Cart() {
                     const formattedEnd = calculateRentalEndDate(item.startDate, item.days);
 
                     return (
-                      <article key={item.id} className="cart-item-card">
+                      <article key={item.cartEntryId} className="cart-item-card">
                         <div className="cart-item-media">
                           <img
                             src={item.image}
@@ -310,7 +263,7 @@ function Cart() {
                             <button
                               type="button"
                               className="cart-remove-btn"
-                              onClick={() => handleRemoveItem(item.id)}
+                              onClick={() => handleRemoveItem(item.cartEntryId)}
                               aria-label={`Remove ${item.name} from cart`}
                             >
                               <Trash2 size={17} aria-hidden="true" />
@@ -331,8 +284,9 @@ function Cart() {
                               <input
                                 type="date"
                                 value={item.startDate}
+                                min={today}
                                 onChange={(e) =>
-                                  handleStartDateChange(item.id, e.target.value)
+                                  handleStartDateChange(item.cartEntryId, e.target.value)
                                 }
                                 aria-label={`Rental start date for ${item.name}`}
                               />
@@ -346,7 +300,7 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleDurationChange(item.id, -1)}
+                                  onClick={() => handleDurationChange(item.cartEntryId, -1)}
                                   disabled={item.days <= 1}
                                   aria-label={`Decrease rental days for ${item.name}`}
                                 >
@@ -358,7 +312,7 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleDurationChange(item.id, 1)}
+                                  onClick={() => handleDurationChange(item.cartEntryId, 1)}
                                   disabled={item.days >= 30}
                                   aria-label={`Increase rental days for ${item.name}`}
                                 >
@@ -373,7 +327,7 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleQuantityChange(item.id, -1)}
+                                  onClick={() => handleQuantityChange(item.cartEntryId, -1)}
                                   disabled={item.quantity <= 1}
                                   aria-label={`Decrease quantity for ${item.name}`}
                                 >
@@ -383,7 +337,7 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleQuantityChange(item.id, 1)}
+                                  onClick={() => handleQuantityChange(item.cartEntryId, 1)}
                                   disabled={item.quantity >= 10}
                                   aria-label={`Increase quantity for ${item.name}`}
                                 >
@@ -401,7 +355,7 @@ function Cart() {
                                 {formatCurrency(itemRentalTotal)}
                               </strong>
                               <span className="cart-item-deposit-note">
-                                + {formatCurrency(itemDepositTotal)} refundable deposit
+                                + {formatCurrency(itemDepositTotal)} sample deposit
                               </span>
                             </div>
                           </div>
@@ -415,13 +369,16 @@ function Cart() {
                   <section className="cart-info-card" aria-label="Bengaluru delivery information">
                     <div className="cart-info-card-header">
                       <Truck size={20} aria-hidden="true" />
-                      <h3>Bengaluru Doorstep Delivery &amp; Pickup</h3>
+                      <h3>Delivery estimate (demo)</h3>
                     </div>
                     <p>
-                      Standard doorstep delivery and return pickup across Bengaluru zones including Indiranagar, Koramangala, HSR Layout, Whitefield, and Jayanagar.
+                      Delivery availability and return pickup are not connected
+                      to a service in this demo.
                     </p>
                     <p className="cart-info-footnote">
-                      Delivery fee is {formatCurrency(DELIVERY_FEE_STANDARD)} per order, or free on rental subtotals of {formatCurrency(FREE_DELIVERY_THRESHOLD)} and above.
+                      A sample fee of {formatCurrency(DELIVERY_FEE_STANDARD)} is
+                      shown, with a sample waiver threshold of{' '}
+                      {formatCurrency(FREE_DELIVERY_THRESHOLD)}.
                     </p>
                   </section>
 
@@ -433,15 +390,15 @@ function Cart() {
                     <ul className="cart-trust-list">
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>Secure booking with verified Bengaluru handover</span>
+                        <span>Checkout does not submit a live booking</span>
                       </li>
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>Transparent daily rental pricing with zero hidden fees</span>
+                        <span>Rental charges are shown as a demo estimate</span>
                       </li>
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>100% refundable security deposits after return inspection</span>
+                        <span>Deposit collection and refunds are not processed</span>
                       </li>
                     </ul>
                   </section>
@@ -521,7 +478,7 @@ function Cart() {
                     )}
 
                     <div className="cart-summary-row">
-                      <span>Bengaluru delivery fee</span>
+                      <span>Sample delivery fee</span>
                       <span>
                         {deliveryFee === 0 ? (
                           <span className="cart-free-tag">FREE</span>
@@ -535,8 +492,8 @@ function Cart() {
 
                     <div className="cart-summary-row cart-summary-row--deposit">
                       <div className="cart-deposit-label-group">
-                        <span>Security deposit</span>
-                        <span className="cart-refundable-pill">Refundable</span>
+                        <span>Sample security deposit</span>
+                        <span className="cart-refundable-pill">Demo</span>
                       </div>
                       <span>{formatCurrency(totalSecurityDeposit)}</span>
                     </div>
@@ -547,7 +504,8 @@ function Cart() {
                       <div>
                         <span className="cart-total-label">Estimated total payable</span>
                         <span className="cart-total-sublabel">
-                          Includes {formatCurrency(totalSecurityDeposit)} refundable deposit
+                          Includes a demo deposit estimate of{' '}
+                          {formatCurrency(totalSecurityDeposit)}
                         </span>
                       </div>
                       <strong className="cart-total-amount">
@@ -568,8 +526,10 @@ function Cart() {
                   <div className="cart-deposit-policy-note">
                     <Info size={15} aria-hidden="true" />
                     <p>
-                      Your security deposit of{' '}
-                      <strong>{formatCurrency(totalSecurityDeposit)}</strong> is held separately from rental charges and is 100% refundable upon safe return, subject to the LEASYT rental and damage policy.
+                      The displayed security deposit of{' '}
+                      <strong>{formatCurrency(totalSecurityDeposit)}</strong>{' '}
+                      is a demo estimate only. No deposit is collected or
+                      refunded in this frontend.
                     </p>
                   </div>
                 </div>

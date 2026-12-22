@@ -17,33 +17,13 @@ import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
 import { CATEGORIES, PRODUCTS } from '../data/categoryData';
-import { addCartItem } from '../utils/cart';
+import {
+  addCartItem,
+  addRentalDays,
+  calculateRentalDuration,
+  toDateInputValue,
+} from '../utils/cart';
 import './ProductDetails.css';
-
-function toInputDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function addDays(dateString, days) {
-  if (!dateString) return '';
-  const [year, month, day] = dateString.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  return toInputDate(date);
-}
-
-function differenceInDays(startDate, endDate) {
-  if (!startDate || !endDate) return 1;
-  const [sy, sm, sd] = startDate.split('-').map(Number);
-  const [ey, em, ed] = endDate.split('-').map(Number);
-  const start = new Date(sy, sm - 1, sd);
-  const end = new Date(ey, em - 1, ed);
-  const difference = Math.round((end - start) / 86400000) + 1;
-  return Math.max(1, difference);
-}
 
 function formatCurrency(amount) {
   return `₹${amount.toLocaleString('en-IN')}`;
@@ -60,15 +40,12 @@ function getDeposit(product) {
   return depositByCategory[product.category] || 500;
 }
 
-function getFeatures(product) {
-  const featureByCategory = {
-    books: ['Quality-checked condition', 'Clean, protected packaging', 'Flexible rental extension'],
-    costumes: ['Professionally cleaned', 'Ready-to-wear condition', 'Steam-pressed before handover'],
-    jewellery: ['Sanitized and quality checked', 'Secure velvet packaging', 'Bridal and occasion ready'],
-    gadgets: ['Tested before handover', 'Charged and ready to use', 'Rental protection support'],
-    accessories: ['Quality checked', 'Clean and ready to use', 'Flexible daily extension'],
-  };
-  return featureByCategory[product.category] || ['Quality checked', 'Ready for rental', 'Bengaluru delivery support'];
+function getFeatures() {
+  return [
+    'Sample catalogue listing',
+    'Product details and pricing are illustrative',
+    'Live inventory and condition are not checked',
+  ];
 }
 
 function ProductDetails() {
@@ -78,13 +55,9 @@ function ProductDetails() {
     [productId]
   );
 
-  const [today] = useState(() => toInputDate(new Date()));
-  const [startDate, setStartDate] = useState(() => toInputDate(new Date()));
-  const [endDate, setEndDate] = useState(() => {
-    const current = new Date();
-    current.setDate(current.getDate() + 2);
-    return toInputDate(current);
-  });
+  const [today] = useState(() => toDateInputValue(new Date()));
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(() => addRentalDays(today, 3));
   const [quantity, setQuantity] = useState(1);
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [addedNotice, setAddedNotice] = useState(false);
@@ -110,18 +83,18 @@ function ProductDetails() {
 
   const category = CATEGORIES[product.category];
   const deposit = getDeposit(product);
-  const features = getFeatures(product);
-  const duration = differenceInDays(startDate, endDate);
+  const features = getFeatures();
+  const duration = calculateRentalDuration(startDate, endDate);
   const rentalPrice = product.pricePerDay * duration * quantity;
   const totalDeposit = deposit * quantity;
   const galleryViews = ['center', 'left', 'right'];
 
   const handleStartDateChange = (value) => {
+    if (!value || value < today) return;
     setStartDate(value);
     setAddedNotice(false);
-    if (!value) return;
     if (!endDate || endDate < value) {
-      setEndDate(addDays(value, 2));
+      setEndDate(addRentalDays(value, 3));
     }
   };
 
@@ -171,7 +144,7 @@ function ProductDetails() {
             <section className="pdp-gallery" aria-label="Product image gallery">
               <div className="pdp-gallery-main">
                 {product.badge && (
-                  <span className="pdp-badge">{product.badge}</span>
+                  <span className="pdp-badge">Demo pick</span>
                 )}
                 <img
                   src={product.image}
@@ -206,7 +179,7 @@ function ProductDetails() {
                 <div className="pdp-rating">
                   <Star size={16} fill="currentColor" />
                   <strong>{product.rating.toFixed(1)}</strong>
-                  <span>({product.reviewCount} reviews)</span>
+                  <span>Sample rating</span>
                 </div>
               </div>
 
@@ -220,8 +193,7 @@ function ProductDetails() {
                   <span className="pdp-price-unit"> / day</span>
                 </div>
                 <span className="pdp-availability">
-                  <CheckCircle2 size={15} />
-                  Available
+                  Availability not checked
                 </span>
               </div>
 
@@ -292,8 +264,8 @@ function ProductDetails() {
                 </div>
                 <div className="pdp-deposit">
                   <div>
-                    <span>Refundable security deposit</span>
-                    <small>Returned after successful inspection</small>
+                    <span>Sample security deposit</span>
+                    <small>Displayed for the demo only; not collected</small>
                   </div>
                   <strong>{formatCurrency(totalDeposit)}</strong>
                 </div>
@@ -318,7 +290,7 @@ function ProductDetails() {
 
           <div className="pdp-info-grid">
             <section className="pdp-info-card">
-              <h2>Features</h2>
+              <h2>Demo listing information</h2>
               <ul>
                 {features.map((feature) => (
                   <li key={feature}>
@@ -329,18 +301,21 @@ function ProductDetails() {
               </ul>
             </section>
             <section className="pdp-info-card">
-              <h2>Bengaluru delivery</h2>
+              <h2>Delivery information (demo)</h2>
               <div className="pdp-info-row">
                 <MapPin size={18} />
-                <p>Prototype availability across eligible Bengaluru locations.</p>
+                <p>
+                  The prototype accepts Bengaluru PIN codes but does not
+                  check serviceability.
+                </p>
               </div>
               <div className="pdp-info-row">
                 <Truck size={18} />
-                <p>Estimated delivery window: up to approximately 3 hours for eligible orders.</p>
+                <p>Delivery availability and timing are not checked in this demo.</p>
               </div>
               <div className="pdp-info-row">
                 <ShieldCheck size={18} />
-                <p>Security deposit is separate and refundable after return inspection.</p>
+                <p>Deposit collection and refunds are not processed in this frontend.</p>
               </div>
             </section>
           </div>

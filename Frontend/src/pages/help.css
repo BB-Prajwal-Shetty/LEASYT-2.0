@@ -303,7 +303,7 @@
 /* FAQ Section */
 .help-faqs {
   background-color: var(--color-grey-light);
-  scroll-margin-top: 24px;
+  scroll-margin-top: calc(var(--header-height) + 16px);
 }
 
 .help-faqs__container {
@@ -513,6 +513,10 @@
   text-align: center;
   max-width: 580px;
   margin: 0 auto 36px;
+}
+
+#help-contact-title {
+  scroll-margin-top: calc(var(--header-height) + 16px);
 }
 
 .help-inline-link {

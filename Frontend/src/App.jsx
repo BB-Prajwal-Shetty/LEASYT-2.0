@@ -13,6 +13,7 @@ import Checkout from './pages/Checkout';
 import Profile from './pages/Profile';
 import MyOrders from './pages/MyOrders';
 import ProductDetails from './pages/ProductDetails';
+import NotFound from './pages/NotFound';
 import './styles/global.css';
 
 function App() {
@@ -33,6 +34,7 @@ function App() {
             <Route path="/signup" element={<Signup />} />
             <Route path="/products/:productId" element={<ProductDetails />} />
             <Route path="/categories/:categorySlug" element={<CategoryPage />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </div>
       </AuthProvider>

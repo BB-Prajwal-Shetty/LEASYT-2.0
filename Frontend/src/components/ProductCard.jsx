@@ -7,18 +7,18 @@ function ProductCard({ product }) {
     <Link to={`/products/${product.id}`} className="product-card">
       <div className="product-image">
         <img src={product.image} alt={product.name} loading="lazy" />
-        {product.badge && <span className="product-badge">{product.badge}</span>}
+        {product.badge && <span className="product-badge">Demo pick</span>}
       </div>
       <div className="product-info">
-        <span className="product-category">{product.category}</span>
+        <span className="product-category">{product.categoryLabel}</span>
         <h3 className="product-name">{product.name}</h3>
         <div className="product-meta">
           <div className="product-rating">
             <Star size={14} fill="currentColor" />
-            <span>{product.rating}</span>
+            <span>Sample {product.rating}</span>
           </div>
           <span className="product-price">
-            ₹{product.price}<span>/day</span>
+            ₹{product.pricePerDay.toLocaleString('en-IN')}<span>/day</span>
           </span>
         </div>
       </div>

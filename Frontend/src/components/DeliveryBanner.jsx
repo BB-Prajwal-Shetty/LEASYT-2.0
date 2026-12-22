@@ -9,15 +9,15 @@ function DeliveryBanner() {
           <Zap size={32} />
         </div>
         <div className="delivery-content">
-          <h2>3-Hour Delivery Across Bengaluru</h2>
+          <h2>Bengaluru Rental Preview</h2>
           <p>
-            Eligible orders placed within serviceable pin codes are delivered
-            within three hours. Check availability at checkout.
+            Browse the demo catalogue. Delivery coverage and timing are not
+            connected to live availability yet.
           </p>
         </div>
         <div className="delivery-areas">
           <MapPin size={18} />
-          <span>Koramangala · Indiranagar · HSR · Whitefield · Jayanagar · and more</span>
+          <span>Demo products · No live inventory</span>
         </div>
       </div>
     </section>

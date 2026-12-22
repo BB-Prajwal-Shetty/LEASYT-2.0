@@ -109,8 +109,8 @@ function FilterControls({
 
       {/* Minimum Rating Filter */}
       <div className="leasyt-filters__section">
-        <span className="leasyt-filters__label">Minimum rating</span>
-        <div className="leasyt-filters__rating-list" role="radiogroup" aria-label="Minimum rating">
+        <span className="leasyt-filters__label">Minimum sample rating</span>
+        <div className="leasyt-filters__rating-list" role="radiogroup" aria-label="Minimum sample rating">
           {RATING_OPTIONS.map((option) => {
             const isSelected = minRating === option.value;
             return (

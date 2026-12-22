@@ -30,7 +30,7 @@ function ProductCard({ product }) {
     >
       <div className="leasyt-card__media">
         {product.badge && (
-          <span className="leasyt-card__badge">{product.badge}</span>
+          <span className="leasyt-card__badge">Demo pick</span>
         )}
 
         {imageFailed ? (
@@ -56,7 +56,7 @@ function ProductCard({ product }) {
         <div className="leasyt-card__meta">
           <div
             className="leasyt-card__rating"
-            aria-label={`Rated ${product.rating} out of 5`}
+            aria-label={`Sample rating ${product.rating} out of 5`}
           >
             <Star
               size={14}
@@ -65,10 +65,7 @@ function ProductCard({ product }) {
               aria-hidden="true"
             />
             <span className="leasyt-card__rating-value">
-              {product.rating.toFixed(1)}
-            </span>
-            <span className="leasyt-card__reviews">
-              ({product.reviewCount})
+              Sample {product.rating.toFixed(1)}
             </span>
           </div>
         </div>
@@ -80,7 +77,7 @@ function ProductCard({ product }) {
             </span>
             <span className="leasyt-card__unit">/ day</span>
           </div>
-          <span className="leasyt-card__availability">Available</span>
+          <span className="leasyt-card__availability">Demo listing</span>
         </div>
       </div>
     </Link>

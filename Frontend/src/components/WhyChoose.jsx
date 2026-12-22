@@ -4,23 +4,27 @@ import './WhyChoose.css';
 const reasons = [
   {
     icon: ShieldCheck,
-    title: 'Verified Quality',
-    description: 'Every product is inspected and verified before it reaches you.',
+    title: 'Browse the Demo Catalogue',
+    description:
+      'Explore sample listings across five categories. Live inventory is not connected.',
   },
   {
     icon: Clock,
-    title: 'Flexible Durations',
-    description: 'Rent for a day, a week or longer — pricing adjusts to your needs.',
+    title: 'Choose Rental Dates',
+    description:
+      'Select dates and see an illustrative rental estimate based on the daily price.',
   },
   {
     icon: IndianRupee,
-    title: 'Transparent Pricing',
-    description: 'Clear daily rates and refundable deposits. No hidden charges.',
+    title: 'Review the Estimate',
+    description:
+      'See sample rental, deposit and delivery amounts. No payment is processed.',
   },
   {
     icon: Headphones,
-    title: 'Dedicated Support',
-    description: 'Our team is available to help with orders, returns and queries.',
+    title: 'Help & Guidance',
+    description:
+      'Browse FAQs and contact details; support requests are not handled in this demo.',
   },
 ];
 

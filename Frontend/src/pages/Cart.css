@@ -883,27 +883,6 @@
   box-shadow: 0 6px 16px rgba(42, 157, 143, 0.25);
 }
 
-.cart-restore-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 12px 18px;
-  border: 1px solid #cbd5e1;
-  border-radius: var(--radius-md, 10px);
-  background-color: var(--white, #ffffff);
-  color: var(--navy, #0d1b2a);
-  font-family: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-
-.cart-restore-btn:hover {
-  background-color: #f8fafc;
-  border-color: var(--navy, #0d1b2a);
-}
-
 /* Responsive breakpoints */
 @media (max-width: 1024px) {
   .cart-layout {

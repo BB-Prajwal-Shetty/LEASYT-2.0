@@ -47,36 +47,36 @@ const RENTAL_STEPS = [
   },
   {
     number: '03',
-    title: 'Book Securely',
+    title: 'Review Checkout',
     description:
-      'Sign in, provide your booking details, upload a valid government ID for verification, and proceed through our prototype checkout flow to complete your booking request.',
+      'Sign in, enter delivery details, and review the prototype checkout. This demo does not collect identity documents or submit a live booking.',
     highlights: [
-      'Account sign-in and booking details form',
-      'Government ID upload with prototype checkout',
+      'Demo account sign-in and address form',
+      'No identity documents or payment are collected',
     ],
     icon: ShieldCheck,
     showCategoryLinks: false,
   },
   {
     number: '04',
-    title: 'Get It Delivered',
+    title: 'Delivery Preview',
     description:
-      'Once confirmed, your order is prepared for delivery across eligible Bengaluru locations, with an estimated delivery window of up to approximately 3 hours where eligible.',
+      'Delivery coverage, serviceability, and timing are not connected to this demo. A confirmed booking would be needed to provide real delivery details.',
     highlights: [
-      'Available across eligible Bengaluru pincodes',
-      'Estimated ~3-hour window on eligible orders',
+      'No live delivery availability check',
+      'No delivery window is confirmed in this demo',
     ],
     icon: Truck,
     showCategoryLinks: false,
   },
   {
     number: '05',
-    title: 'Return & Refund',
+    title: 'Return & Refund Preview',
     description:
-      'Enjoy your rented item and return it once your rental period ends. Your security deposit refund is processed subject to our standard return and damage policies.',
+      'This frontend displays a sample rental period and deposit estimate. It does not process item returns or deposit refunds.',
     highlights: [
-      'Simple return once your rental ends',
-      'Deposit refund subject to return & damage checks',
+      'Return workflow is not connected',
+      'No deposit is collected or refunded',
     ],
     icon: RotateCcw,
     showCategoryLinks: false,
@@ -95,25 +95,25 @@ const BENEFITS = [
   {
     title: 'Convenience',
     description:
-      'Skip store visits and ownership upkeep. Browse from home, book in minutes, and receive eligible items across Bengaluru without the hassle.',
+      'Browse the demo catalogue from home and review a prototype checkout flow.',
     icon: Clock,
   },
   {
     title: 'Affordable rentals',
     description:
-      'Pay a clear daily rate instead of the full retail price—ideal for short-term reads, weekend gadgets, weddings, and one-off events.',
+      'Compare illustrative per-day prices for short-term reads, gadgets, occasion wear, and more.',
     icon: Wallet,
   },
   {
     title: 'Wide product variety',
     description:
-      'Access five curated categories—Books, Costumes, Jewellery, Gadgets and Accessories—designed to cover both workdays and celebrations.',
+      'Explore sample listings in Books, Costumes, Jewellery, Gadgets, and Accessories.',
     icon: Layers,
   },
   {
     title: 'Less clutter and more reuse',
     description:
-      'Rent what you need only while you need it, keeping storage light at home while encouraging smarter shared reuse across the city.',
+      'Explore a prototype for shared-use rentals. A live rental service is not connected to this frontend.',
     icon: Leaf,
   },
 ];
@@ -138,11 +138,10 @@ function HowItWorks() {
               </h1>
 
               <p className="hiw-hero__subtitle">
-                LEASYT makes renting everyday essentials and occasion-ready
-                products simple across Bengaluru. Browse five curated
-                categories, pick your rental duration, book through our
-                prototype checkout, and return items when you are done—no
-                long-term ownership clutter required.
+                This frontend previews a Bengaluru-focused rental catalogue.
+                Browse five sample categories, pick rental dates, and review a
+                prototype checkout. This frontend does not submit bookings,
+                deliveries, payments, returns, or refunds.
               </p>
 
               <div className="hiw-hero__actions">
@@ -165,23 +164,23 @@ function HowItWorks() {
               <ul className="hiw-hero__summary-list">
                 <li>
                   <span className="hiw-summary-index">01</span>
-                  <span>5 curated rental categories</span>
+                  <span>5 demo product categories</span>
                 </li>
                 <li>
                   <span className="hiw-summary-index">02</span>
-                  <span>Clear daily pricing in INR</span>
+                  <span>Illustrative daily pricing in INR</span>
                 </li>
                 <li>
                   <span className="hiw-summary-index">03</span>
-                  <span>ID-verified prototype booking flow</span>
+                  <span>Address and payment-selection demo checkout</span>
                 </li>
                 <li>
                   <span className="hiw-summary-index">04</span>
-                  <span>Eligible Bengaluru delivery (~3 hrs est.)</span>
+                  <span>Delivery availability is not checked in this demo</span>
                 </li>
                 <li>
                   <span className="hiw-summary-index">05</span>
-                  <span>Policy-backed deposit refund on return</span>
+                  <span>Deposit collection and refunds are not processed</span>
                 </li>
               </ul>
             </div>
@@ -261,11 +260,9 @@ function HowItWorks() {
             </ol>
 
             <p className="hiw-disclaimer">
-              Note: Checkout on this version of LEASYT operates as a prototype
-              flow. Delivery eligibility and the estimated delivery window of up
-              to approximately 3 hours apply only to select Bengaluru locations
-              and are not guaranteed. Security deposit refunds are subject to
-              return inspection and damage policies.
+              Note: This frontend is a prototype. Product availability,
+              delivery serviceability, payments, returns, and deposit refunds
+              are not connected to live services.
             </p>
           </div>
         </section>

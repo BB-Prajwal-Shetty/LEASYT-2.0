@@ -1,7 +1,15 @@
 export const CART_STORAGE_KEY = 'leasyt_cart';
+export const CART_CHANGE_EVENT = 'leasyt-cart-change';
 
 export const DELIVERY_FEE_STANDARD = 99;
 export const FREE_DELIVERY_THRESHOLD = 2000;
+
+function createCartEntryId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `cart-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 export function readCart(fallback = []) {
   try {
@@ -9,7 +17,19 @@ export function readCart(fallback = []) {
     if (!savedCart) return fallback;
 
     const parsedCart = JSON.parse(savedCart);
-    return Array.isArray(parsedCart) ? parsedCart : fallback;
+    if (!Array.isArray(parsedCart)) return fallback;
+
+    const usedIds = new Set();
+    return parsedCart
+      .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+      .map((item) => {
+        let cartEntryId = item.cartEntryId;
+        if (typeof cartEntryId !== 'string' || !cartEntryId || usedIds.has(cartEntryId)) {
+          cartEntryId = createCartEntryId();
+        }
+        usedIds.add(cartEntryId);
+        return { ...item, cartEntryId };
+      });
   } catch {
     return fallback;
   }
@@ -17,13 +37,18 @@ export function readCart(fallback = []) {
 
 export function writeCart(items) {
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(CART_CHANGE_EVENT));
+  }
 }
 
 export function addCartItem(item) {
   const items = readCart([]);
   const existingIndex = items.findIndex(
     (savedItem) =>
-      savedItem.id === item.id && savedItem.startDate === item.startDate
+      savedItem.id === item.id &&
+      savedItem.startDate === item.startDate &&
+      savedItem.days === item.days
   );
 
   if (existingIndex >= 0) {
@@ -33,7 +58,7 @@ export function addCartItem(item) {
       days: item.days,
     };
   } else {
-    items.push(item);
+    items.push({ ...item, cartEntryId: createCartEntryId() });
   }
 
   writeCart(items);
@@ -102,12 +127,30 @@ export function formatRentalDate(dateString) {
   });
 }
 
-export function calculateRentalEndDate(startDateString, days) {
-  if (!startDateString) return '';
+export function toDateInputValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function addRentalDays(startDateString, days) {
+  if (!startDateString || !Number.isFinite(days)) return '';
   const [year, month, day] = startDateString.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  return formatRentalDate(
-    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-  );
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + Math.max(0, Math.floor(days) - 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function calculateRentalDuration(startDateString, endDateString) {
+  if (!startDateString || !endDateString) return 1;
+  const [startYear, startMonth, startDay] = startDateString.split('-').map(Number);
+  const [endYear, endMonth, endDay] = endDateString.split('-').map(Number);
+  const start = Date.UTC(startYear, startMonth - 1, startDay);
+  const end = Date.UTC(endYear, endMonth - 1, endDay);
+  return Math.max(1, Math.floor((end - start) / 86400000) + 1);
+}
+
+export function calculateRentalEndDate(startDateString, days) {
+  return formatRentalDate(addRentalDays(startDateString, days));
 }

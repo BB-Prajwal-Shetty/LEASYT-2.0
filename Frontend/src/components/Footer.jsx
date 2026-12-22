@@ -11,7 +11,7 @@ function Footer() {
             LEASYT
           </Link>
           <p>
-            Bengaluru's trusted platform for renting books, costumes, jewellery,
+            A Bengaluru-focused demo catalogue for books, costumes, jewellery,
             gadgets and accessories.
           </p>
           <div className="footer-social">
@@ -31,13 +31,13 @@ function Footer() {
           <div className="footer-col">
             <h4>Company</h4>
             <Link to="/about">About</Link>
-            <Link to="/contact">Contact</Link>
+            <Link to="/help#help-contact-title">Contact</Link>
             <Link to="/careers">Careers</Link>
           </div>
           <div className="footer-col">
             <h4>Support</h4>
             <Link to="/help">Help Centre</Link>
-            <Link to="/faqs">FAQs</Link>
+            <Link to="/help#help-faqs">FAQs</Link>
             <Link to="/how-it-works">How It Works</Link>
           </div>
           <div className="footer-col">
@@ -52,7 +52,7 @@ function Footer() {
               <Mail size={16} />
               support@leasyt.in
             </a>
-            <a href="tel:+918012345678" className="footer-contact">
+            <a href="tel:+916363238988" className="footer-contact">
               <Phone size={16} />
               +91 63 6323 8988
             </a>
