@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -755,3 +756,871 @@ def test_available_quantity_calculation(client: TestClient, db_session: Session)
     assert items[1]["total_quantity"] == 5
     assert items[1]["reserved_quantity"] == 5
     assert items[1]["available_quantity"] == 0
+
+
+def test_super_admin_can_create_inventory(client: TestClient, db_session: Session) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.super@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX3",
+        slug="sony-fx3",
+        sku="CAM-SONY-FX3",
+    )
+    warehouse = _create_warehouse(db_session, name="Bengaluru South", code="BLR-STH")
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 6,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert set(payload.keys()) == {
+        "id",
+        "product",
+        "warehouse",
+        "total_quantity",
+        "reserved_quantity",
+        "available_quantity",
+    }
+    assert payload["product"] == {
+        "id": product.id,
+        "name": "Sony FX3",
+        "sku": "CAM-SONY-FX3",
+        "is_active": True,
+    }
+    assert payload["warehouse"] == {
+        "id": warehouse.id,
+        "name": "Bengaluru South",
+        "code": "BLR-STH",
+        "is_active": True,
+    }
+    assert payload["total_quantity"] == 6
+    assert payload["reserved_quantity"] == 0
+    assert payload["available_quantity"] == 6
+
+    persisted = db_session.scalar(select(Inventory).where(Inventory.id == payload["id"]))
+    assert persisted is not None
+    assert persisted.total_quantity == 6
+    assert persisted.reserved_quantity == 0
+
+
+def test_warehouse_ops_can_create_zero_quantity_inventory(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.ops@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Tripod Pro",
+        slug="tripod-pro",
+        sku="ACC-TRI-PRO",
+    )
+    warehouse = _create_warehouse(db_session, name="Mumbai East", code="BOM-EST")
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 0,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["total_quantity"] == 0
+    assert payload["reserved_quantity"] == 0
+    assert payload["available_quantity"] == 0
+
+
+def test_create_inventory_rejects_client_supplied_reserved_quantity(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.reserved.reject@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sennheiser MKH 416",
+        slug="sennheiser-mkh-416",
+        sku="AUD-SEN-416",
+    )
+    warehouse = _create_warehouse(db_session, name="Delhi West", code="DEL-WST")
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 5,
+            "reserved_quantity": 4,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert db_session.scalar(select(Inventory)) is None
+
+
+def test_create_inventory_missing_token_returns_401(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": "prod-1",
+            "warehouse_id": "wh-1",
+            "total_quantity": 5,
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_create_inventory_unrelated_role_returns_403(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.support@leasyt.example",
+        role_names=["support"],
+    )
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": "prod-1",
+            "warehouse_id": "wh-1",
+            "total_quantity": 5,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"product_id": "prod-1", "warehouse_id": "wh-1", "total_quantity": -1},
+        {"product_id": "   ", "warehouse_id": "wh-1", "total_quantity": 1},
+        {"product_id": "prod-1", "warehouse_id": "   ", "total_quantity": 1},
+    ],
+)
+def test_create_inventory_invalid_payload_returns_422(
+    client: TestClient,
+    db_session: Session,
+    payload: dict[str, object],
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email=f"create.invalid.{abs(hash(str(payload)))}@leasyt.example",
+        role_names=["super_admin"],
+    )
+
+    response = client.post("/api/v1/admin/inventory", json=payload, headers=headers)
+
+    assert response.status_code == 422
+
+
+def test_create_inventory_missing_product_returns_404(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.missing.prod@leasyt.example",
+        role_names=["super_admin"],
+    )
+    warehouse = _create_warehouse(db_session, name="Chennai South", code="MAA-STH")
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": "nonexistent-product-id",
+            "warehouse_id": warehouse.id,
+            "total_quantity": 5,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_create_inventory_missing_warehouse_returns_404(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.missing.wh@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sigma 24-70",
+        slug="sigma-24-70",
+        sku="LNS-SIG-2470",
+    )
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": "nonexistent-warehouse-id",
+            "total_quantity": 5,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_create_inventory_inactive_product_returns_404(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.inactive.prod@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Inactive Camera",
+        slug="inactive-camera",
+        sku="CAM-INA-01",
+        is_active=False,
+    )
+    warehouse = _create_warehouse(db_session, name="Active Hub", code="ACT-01")
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 3,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_create_inventory_inactive_warehouse_returns_404(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.inactive.wh@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Active Camera",
+        slug="active-camera",
+        sku="CAM-ACT-01",
+        is_active=True,
+    )
+    warehouse = _create_warehouse(
+        db_session,
+        name="Inactive Hub",
+        code="INA-01",
+        is_active=False,
+    )
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 3,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_create_inventory_duplicate_returns_409(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.duplicate@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="GoPro Hero 12",
+        slug="gopro-hero-12",
+        sku="CAM-GOP-12",
+    )
+    warehouse = _create_warehouse(db_session, name="Pune Central", code="PNQ-CEN")
+    _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=4,
+        reserved_quantity=0,
+    )
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 10,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+
+def test_create_inventory_integrity_error_race_returns_409_and_rolls_back(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.race@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Insta360 X4",
+        slug="insta360-x4",
+        sku="CAM-INS-X4",
+    )
+    warehouse = _create_warehouse(db_session, name="Kochi Central", code="COK-CEN")
+
+    original_commit = Session.commit
+
+    def _commit_with_race(self: Session) -> None:
+        if any(isinstance(obj, Inventory) for obj in self.new):
+            raise IntegrityError(
+                "INSERT INTO inventory ...",
+                {},
+                Exception("UNIQUE constraint failed: inventory.product_id, inventory.warehouse_id"),
+            )
+        original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", _commit_with_race)
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 7,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert "INSERT INTO" not in detail
+    assert "UNIQUE constraint" not in detail
+    assert db_session.scalar(select(Inventory)) is None
+
+
+def test_create_inventory_unrelated_integrity_error_returns_500_and_rolls_back(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="create.unrelated.integrity@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="DJI Osmo Pocket 3",
+        slug="dji-osmo-pocket-3",
+        sku="CAM-DJI-OP3",
+    )
+    warehouse = _create_warehouse(db_session, name="Nagpur Central", code="NAG-CEN")
+
+    original_commit = Session.commit
+
+    def _commit_with_unrelated_integrity_error(self: Session) -> None:
+        if any(isinstance(obj, Inventory) for obj in self.new):
+            raise IntegrityError(
+                "INSERT INTO inventory ...",
+                {},
+                Exception("FOREIGN KEY constraint failed"),
+            )
+        original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", _commit_with_unrelated_integrity_error)
+
+    response = client.post(
+        "/api/v1/admin/inventory",
+        json={
+            "product_id": product.id,
+            "warehouse_id": warehouse.id,
+            "total_quantity": 7,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail == "Database error while creating inventory record."
+    assert "INSERT INTO" not in detail
+    assert "FOREIGN KEY" not in detail
+    assert db_session.scalar(select(Inventory)) is None
+
+
+def test_super_admin_can_update_inventory_total_quantity(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.super@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Canon C70",
+        slug="canon-c70",
+        sku="CAM-CAN-C70",
+    )
+    warehouse = _create_warehouse(db_session, name="Bengaluru North", code="BLR-NTH")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=3,
+    )
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 18},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload == {
+        "id": inventory.id,
+        "product": {
+            "id": product.id,
+            "name": "Canon C70",
+            "sku": "CAM-CAN-C70",
+            "is_active": True,
+        },
+        "warehouse": {
+            "id": warehouse.id,
+            "name": "Bengaluru North",
+            "code": "BLR-NTH",
+            "is_active": True,
+        },
+        "total_quantity": 18,
+        "reserved_quantity": 3,
+        "available_quantity": 15,
+    }
+
+    db_session.expire_all()
+    refreshed = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert refreshed is not None
+    assert refreshed.total_quantity == 18
+    assert refreshed.reserved_quantity == 3
+
+
+def test_warehouse_ops_can_reduce_total_quantity_to_reserved_quantity(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.ops@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Atomos Ninja V",
+        slug="atomos-ninja-v",
+        sku="MON-ATM-NV",
+    )
+    warehouse = _create_warehouse(db_session, name="Jaipur Hub", code="JAI-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=4,
+    )
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 4},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_quantity"] == 4
+    assert payload["reserved_quantity"] == 4
+    assert payload["available_quantity"] == 0
+
+
+def test_update_inventory_missing_token_returns_401(client: TestClient) -> None:
+    response = client.patch(
+        "/api/v1/admin/inventory/some-inventory-id",
+        json={"total_quantity": 5},
+    )
+
+    assert response.status_code == 401
+
+
+def test_update_inventory_unrelated_role_returns_403(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.support@leasyt.example",
+        role_names=["support"],
+    )
+
+    response = client.patch(
+        "/api/v1/admin/inventory/some-inventory-id",
+        json={"total_quantity": 5},
+        headers=headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_update_inventory_not_found_returns_404(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.notfound@leasyt.example",
+        role_names=["super_admin"],
+    )
+
+    response = client.patch(
+        "/api/v1/admin/inventory/nonexistent-inventory-id",
+        json={"total_quantity": 5},
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+
+
+def test_update_inventory_negative_quantity_returns_422(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.negative@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Zhiyun Crane 4",
+        slug="zhiyun-crane-4",
+        sku="GIM-ZHI-C4",
+    )
+    warehouse = _create_warehouse(db_session, name="Surat Hub", code="STV-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=6,
+        reserved_quantity=1,
+    )
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": -1},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_inventory_below_reserved_quantity_returns_409(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.below.reserved@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Blackmagic 6K",
+        slug="blackmagic-6k",
+        sku="CAM-BMD-6K",
+    )
+    warehouse = _create_warehouse(db_session, name="Ahmedabad Hub", code="AMD-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=8,
+        reserved_quantity=5,
+    )
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 4},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+    db_session.expire_all()
+    unchanged = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert unchanged is not None
+    assert unchanged.total_quantity == 8
+    assert unchanged.reserved_quantity == 5
+
+
+def test_update_inventory_reserved_lte_total_integrity_error_returns_409_and_rolls_back(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.constraint.409@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="RED Komodo",
+        slug="red-komodo",
+        sku="CAM-RED-KMD",
+    )
+    warehouse = _create_warehouse(db_session, name="Indore Hub", code="IDR-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=3,
+    )
+
+    original_commit = Session.commit
+
+    def _commit_with_reserved_lte_total_error(self: Session) -> None:
+        if any(isinstance(obj, Inventory) for obj in self.dirty):
+            raise IntegrityError(
+                "UPDATE inventory SET total_quantity=? ...",
+                {},
+                Exception("CHECK constraint failed: ck_inventory_reserved_lte_total"),
+            )
+        original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", _commit_with_reserved_lte_total_error)
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 5},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail == "Total quantity cannot be less than reserved quantity."
+    assert "UPDATE inventory" not in detail
+    assert "ck_inventory_reserved_lte_total" not in detail
+
+    db_session.expire_all()
+    unchanged = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert unchanged is not None
+    assert unchanged.total_quantity == 10
+    assert unchanged.reserved_quantity == 3
+
+
+def test_update_inventory_unrelated_integrity_error_returns_500_and_rolls_back(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.unrelated.500@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="ARRI Alexa Mini",
+        slug="arri-alexa-mini",
+        sku="CAM-ARR-AM",
+    )
+    warehouse = _create_warehouse(db_session, name="Lucknow Hub", code="LKO-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=3,
+    )
+
+    original_commit = Session.commit
+
+    def _commit_with_unrelated_error(self: Session) -> None:
+        if any(isinstance(obj, Inventory) for obj in self.dirty):
+            raise IntegrityError(
+                "UPDATE inventory SET total_quantity=? ...",
+                {},
+                Exception("FOREIGN KEY constraint failed"),
+            )
+        original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", _commit_with_unrelated_error)
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 12},
+        headers=headers,
+    )
+
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail == "Database error while updating inventory record."
+    assert "UPDATE inventory" not in detail
+    assert "FOREIGN KEY" not in detail
+
+    db_session.expire_all()
+    unchanged = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert unchanged is not None
+    assert unchanged.total_quantity == 10
+    assert unchanged.reserved_quantity == 3
+
+
+def test_update_inventory_cannot_modify_reserved_product_or_warehouse(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.immutable@leasyt.example",
+        role_names=["super_admin"],
+    )
+    category = _create_category(db_session)
+    product_1 = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX6",
+        slug="sony-fx6",
+        sku="CAM-SONY-FX6",
+    )
+    product_2 = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX9",
+        slug="sony-fx9",
+        sku="CAM-SONY-FX9",
+    )
+    warehouse_1 = _create_warehouse(db_session, name="Primary Hub", code="PRI-01")
+    warehouse_2 = _create_warehouse(db_session, name="Secondary Hub", code="SEC-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product_1.id,
+        warehouse_id=warehouse_1.id,
+        total_quantity=10,
+        reserved_quantity=3,
+    )
+
+    rejected_payloads = [
+        {
+            "reserved_quantity": 0,
+            "product_id": product_2.id,
+            "warehouse_id": warehouse_2.id,
+        },
+        {"total_quantity": 12, "reserved_quantity": 0},
+        {"total_quantity": 12, "product_id": product_2.id},
+        {"total_quantity": 12, "warehouse_id": warehouse_2.id},
+        {
+            "total_quantity": 12,
+            "reserved_quantity": 0,
+            "product_id": product_2.id,
+            "warehouse_id": warehouse_2.id,
+        },
+    ]
+
+    for payload in rejected_payloads:
+        response = client.patch(
+            f"/api/v1/admin/inventory/{inventory.id}",
+            json=payload,
+            headers=headers,
+        )
+        assert response.status_code == 422
+
+    db_session.expire_all()
+    persisted = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert persisted is not None
+    assert persisted.product_id == product_1.id
+    assert persisted.warehouse_id == warehouse_1.id
+    assert persisted.reserved_quantity == 3
+    assert persisted.total_quantity == 10
