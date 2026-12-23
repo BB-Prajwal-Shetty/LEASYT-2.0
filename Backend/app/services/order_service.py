@@ -30,7 +30,12 @@ from app.schemas.order import (
     OrderAddressResponse,
     OrderCreateRequest,
     OrderCreateResponse,
+    OrderDetailResponse,
     OrderItemResponse,
+    OrderListResponse,
+    OrderPaymentResponse,
+    OrderStatusHistoryResponse,
+    OrderSummaryResponse,
 )
 
 _MONEY_QUANTUM = Decimal("0.01")
@@ -150,6 +155,33 @@ def _validate_and_calculate_coupon(
         max(Decimal("0.00"), min(discount_amount, rental_subtotal))
     )
     return coupon, discount_amount
+
+
+def _build_order_item_response(order_item: OrderItem) -> OrderItemResponse:
+    daily_price = _quantize_money(Decimal(order_item.daily_rental_price_snapshot))
+    unit_deposit = _quantize_money(Decimal(order_item.security_deposit_snapshot))
+    line_rental_subtotal = _quantize_money(
+        daily_price * order_item.rental_duration_days * order_item.quantity
+    )
+    line_deposit_total = _quantize_money(unit_deposit * order_item.quantity)
+    line_estimated_total = _quantize_money(line_rental_subtotal + line_deposit_total)
+
+    return OrderItemResponse(
+        id=order_item.id,
+        product_id=order_item.product_id,
+        product_name=order_item.product_name_snapshot,
+        product_sku=order_item.product_sku_snapshot,
+        category_name=order_item.category_name_snapshot,
+        daily_rental_price=order_item.daily_rental_price_snapshot,
+        security_deposit=order_item.security_deposit_snapshot,
+        rental_start_date=order_item.rental_start_date,
+        rental_duration_days=order_item.rental_duration_days,
+        rental_end_date=order_item.rental_end_date,
+        quantity=order_item.quantity,
+        rental_subtotal=line_rental_subtotal,
+        security_deposit_total=line_deposit_total,
+        estimated_total=line_estimated_total,
+    )
 
 
 def create_order(
@@ -479,4 +511,137 @@ def create_order(
         address=OrderAddressResponse.model_validate(order_address),
         payment_status=payment.status if payment is not None else None,
         created_at=order.created_at,
+    )
+
+
+def list_customer_orders(
+    db: Session,
+    *,
+    user: User,
+    offset: int = 0,
+    limit: int = 10,
+) -> OrderListResponse:
+    """Return paginated order summaries belonging to the authenticated customer."""
+    total = (
+        db.scalar(select(func.count(Order.id)).where(Order.user_id == user.id)) or 0
+    )
+    if total == 0:
+        return OrderListResponse(items=[], total=0, offset=offset, limit=limit)
+
+    orders = list(
+        db.scalars(
+            select(Order)
+            .where(Order.user_id == user.id)
+            .order_by(Order.created_at.desc(), Order.id.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
+    )
+    if not orders:
+        return OrderListResponse(items=[], total=total, offset=offset, limit=limit)
+
+    order_ids = [order.id for order in orders]
+    count_rows = db.execute(
+        select(
+            OrderItem.order_id,
+            func.coalesce(func.sum(OrderItem.quantity), 0),
+        )
+        .where(OrderItem.order_id.in_(order_ids))
+        .group_by(OrderItem.order_id)
+    ).all()
+    item_counts = {order_id: int(count) for order_id, count in count_rows}
+
+    summaries = [
+        OrderSummaryResponse(
+            id=order.id,
+            order_reference=order.order_reference,
+            status=order.status,
+            payment_method=order.payment_method,
+            rental_subtotal=order.rental_subtotal,
+            discount_amount=order.discount_amount,
+            delivery_fee=order.delivery_fee,
+            security_deposit=order.security_deposit,
+            estimated_total=order.estimated_total,
+            coupon_code_snapshot=order.coupon_code_snapshot,
+            created_at=order.created_at,
+            item_count=item_counts.get(order.id, 0),
+        )
+        for order in orders
+    ]
+
+    return OrderListResponse(
+        items=summaries,
+        total=total,
+        offset=offset,
+        limit=limit,
+    )
+
+
+def get_customer_order_detail(
+    db: Session,
+    *,
+    user: User,
+    order_id: str,
+) -> OrderDetailResponse:
+    """Return full order snapshot details for one order owned by the customer."""
+    order = db.scalar(
+        select(Order)
+        .where(
+            Order.id == order_id,
+            Order.user_id == user.id,
+        )
+        .options(
+            selectinload(Order.items),
+            selectinload(Order.address),
+            selectinload(Order.status_history),
+        )
+    )
+    if order is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Order not found.",
+        )
+
+    if order.address is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Order address snapshot not found.",
+        )
+
+    payments = list(
+        db.scalars(
+            select(Payment)
+            .where(Payment.order_id == order.id)
+            .order_by(Payment.created_at.asc(), Payment.id.asc())
+        ).all()
+    )
+
+    sorted_items = sorted(
+        order.items,
+        key=lambda item: (item.rental_start_date, item.product_name_snapshot, item.id),
+    )
+    sorted_history = sorted(
+        order.status_history,
+        key=lambda entry: (entry.created_at, entry.id),
+    )
+
+    return OrderDetailResponse(
+        id=order.id,
+        order_reference=order.order_reference,
+        status=order.status,
+        payment_method=order.payment_method,
+        rental_subtotal=order.rental_subtotal,
+        discount_amount=order.discount_amount,
+        delivery_fee=order.delivery_fee,
+        security_deposit=order.security_deposit,
+        estimated_total=order.estimated_total,
+        coupon_code_snapshot=order.coupon_code_snapshot,
+        created_at=order.created_at,
+        items=[_build_order_item_response(item) for item in sorted_items],
+        address=OrderAddressResponse.model_validate(order.address),
+        status_history=[
+            OrderStatusHistoryResponse.model_validate(entry)
+            for entry in sorted_history
+        ],
+        payments=[OrderPaymentResponse.model_validate(payment) for payment in payments],
     )

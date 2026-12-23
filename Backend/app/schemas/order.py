@@ -117,3 +117,96 @@ class OrderCreateResponse(BaseModel):
     @classmethod
     def _quantize_money(cls, value: Decimal) -> Decimal:
         return value.quantize(_MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+class OrderSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    order_reference: str
+    status: OrderStatus
+    payment_method: PaymentMethod
+    rental_subtotal: Decimal
+    discount_amount: Decimal
+    delivery_fee: Decimal
+    security_deposit: Decimal
+    estimated_total: Decimal
+    coupon_code_snapshot: str | None = None
+    created_at: datetime
+    item_count: int
+
+    @field_validator(
+        "rental_subtotal",
+        "discount_amount",
+        "delivery_fee",
+        "security_deposit",
+        "estimated_total",
+    )
+    @classmethod
+    def _quantize_money(cls, value: Decimal) -> Decimal:
+        return value.quantize(_MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+class OrderListResponse(BaseModel):
+    items: list[OrderSummaryResponse]
+    total: int
+    offset: int
+    limit: int
+
+
+class OrderStatusHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    previous_status: OrderStatus | None = None
+    new_status: OrderStatus
+    note: str | None = None
+    changed_by_admin_id: str | None = None
+    created_at: datetime
+
+
+class OrderPaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    payment_method: PaymentMethod
+    status: PaymentStatus
+    amount: Decimal
+    currency: str
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("amount")
+    @classmethod
+    def _quantize_amount(cls, value: Decimal) -> Decimal:
+        return value.quantize(_MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+
+
+class OrderDetailResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    order_reference: str
+    status: OrderStatus
+    payment_method: PaymentMethod
+    rental_subtotal: Decimal
+    discount_amount: Decimal
+    delivery_fee: Decimal
+    security_deposit: Decimal
+    estimated_total: Decimal
+    coupon_code_snapshot: str | None = None
+    created_at: datetime
+    items: list[OrderItemResponse]
+    address: OrderAddressResponse
+    status_history: list[OrderStatusHistoryResponse]
+    payments: list[OrderPaymentResponse]
+
+    @field_validator(
+        "rental_subtotal",
+        "discount_amount",
+        "delivery_fee",
+        "security_deposit",
+        "estimated_total",
+    )
+    @classmethod
+    def _quantize_money(cls, value: Decimal) -> Decimal:
+        return value.quantize(_MONEY_QUANTUM, rounding=ROUND_HALF_UP)
