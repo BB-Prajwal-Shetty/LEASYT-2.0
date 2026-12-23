@@ -1314,6 +1314,54 @@ def test_warehouse_ops_can_reduce_total_quantity_to_reserved_quantity(
     assert payload["reserved_quantity"] == 4
     assert payload["available_quantity"] == 0
 
+def test_warehouse_ops_can_update_inventory_to_zero_total_quantity(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.zero.ops@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="SmallRig Cage",
+        slug="smallrig-cage",
+        sku="ACC-SMR-CAGE",
+    )
+    warehouse = _create_warehouse(db_session, name="Chandigarh Hub", code="IXC-01")
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=5,
+        reserved_quantity=0,
+    )
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 0},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] == inventory.id
+    assert payload["total_quantity"] == 0
+    assert payload["reserved_quantity"] == 0
+    assert payload["available_quantity"] == 0
+
+    db_session.expire_all()
+    persisted = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    assert persisted is not None
+    assert persisted.id == inventory.id
+    assert persisted.product_id == product.id
+    assert persisted.warehouse_id == warehouse.id
+    assert persisted.total_quantity == 0
+    assert persisted.reserved_quantity == 0
+
 
 def test_update_inventory_missing_token_returns_401(client: TestClient) -> None:
     response = client.patch(
