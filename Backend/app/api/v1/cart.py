@@ -9,12 +9,14 @@ from app.schemas.cart import (
     CartItemUpdateRequest,
     CartResponse,
 )
+from app.schemas.coupon import CouponValidateRequest, CouponValidateResponse
 from app.services.cart_service import (
     add_cart_item,
     delete_cart_item,
     get_cart,
     update_cart_item,
 )
+from app.services.coupon_service import validate_coupon_for_cart
 
 router = APIRouter(prefix="/cart", tags=["Cart"])
 
@@ -71,3 +73,16 @@ def remove_item_from_cart(
 ) -> Response:
     delete_cart_item(db=db, user=current_user, item_id=item_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/coupon/validate", response_model=CouponValidateResponse)
+def validate_coupon_preview(
+    payload: CouponValidateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CouponValidateResponse:
+    return validate_coupon_for_cart(
+        db=db,
+        user=current_user,
+        code=payload.code,
+    )
