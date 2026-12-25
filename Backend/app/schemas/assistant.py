@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+
+from app.services.ai.intent_classifier import AssistantIntent
 
 ChatRole = Literal["user", "assistant"]
 ModelTier = Literal["standard", "complex"]
@@ -54,16 +57,61 @@ class SourceReference(BaseModel):
     score: float = Field(..., ge=0.0, le=1.0)
 
 
+class CatalogueProductImageResponse(BaseModel):
+    """Customer-safe product image details."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image_url: str
+    alt_text: str | None = None
+    display_order: int = Field(..., ge=0)
+    is_primary: bool
+
+
+class CatalogueProductAttributeResponse(BaseModel):
+    """Customer-safe product attribute pair."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    value: str
+
+
+class CatalogueProductResponse(BaseModel):
+    """Customer-safe catalogue product summary returned by Jinjurli."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    slug: str
+    description: str | None = None
+    daily_rental_price: Decimal
+    security_deposit: Decimal
+    category_name: str
+    category_slug: str
+    images: list[CatalogueProductImageResponse] = Field(default_factory=list)
+    attributes: list[CatalogueProductAttributeResponse] = Field(default_factory=list)
+    available_quantity: int = Field(..., ge=0)
+
+    @field_serializer("daily_rental_price", "security_deposit", when_used="json")
+    @classmethod
+    def serialize_monetary_decimal(cls, value: Decimal) -> str:
+        return format(value, "f")
+
+
 class AssistantTurnResponse(BaseModel):
-    """Structured RAG response for Jinjurli."""
+    """Structured RAG and catalogue response for Jinjurli."""
 
     model_config = ConfigDict(extra="forbid")
 
     answer: str
     sources: list[SourceReference] = Field(default_factory=list)
+    products: list[CatalogueProductResponse] = Field(default_factory=list)
     grounded: bool
     model: str | None = None
-    status: Literal["ok", "no_evidence"]
+    intent: AssistantIntent | None = None
+    status: Literal["ok", "no_evidence", "clarification", "no_results"]
 
 
 class OllamaHealth(BaseModel):
