@@ -5,6 +5,8 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import URL
 
+from app.core.ai_config import AISettings, get_ai_settings
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables and .env."""
@@ -41,6 +43,9 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
 
+    # Phase 6 Batch 1: Local AI & RAG configuration (single cached source of truth)
+    ai: AISettings = Field(default_factory=get_ai_settings)
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
@@ -68,3 +73,6 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return a cached Settings instance."""
     return Settings()
+
+
+__all__ = ["AISettings", "Settings", "get_ai_settings", "get_settings"]
