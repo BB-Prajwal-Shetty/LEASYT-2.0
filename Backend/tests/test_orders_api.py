@@ -3,6 +3,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from app.api.v1.assistant import get_ai_settings_dep, get_rag_service
+from app.core.assistant_rate_limit import InMemoryRateLimiter, get_rate_limiter
+from app.services.ai.intent_classifier import AssistantIntent
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
@@ -38,6 +46,12 @@ from app.models import (
     UserAddress,
     Warehouse,
 )
+from app.models.customer_request import (
+    CustomerRequest,
+    CustomerRequestStatus,
+    CustomerRequestType,
+)
+from app.models.payment import Refund, RefundStatus
 
 TEST_JWT_SECRET = "test-only-jwt-secret-key-for-leasyt-auth-tests-32bytes"
 TEST_JWT_ALGORITHM = "HS256"
@@ -1089,3 +1103,356 @@ def test_create_order_rolls_back_atomically_on_database_failure(
     persisted_cart = db_session.scalar(select(Cart).where(Cart.id == cart.id))
     assert persisted_cart is not None
     assert persisted_cart.status == CartStatus.ACTIVE
+
+@contextmanager
+def _assistant_overrides() -> Iterator[None]:
+    """Override assistant dependencies for deterministic tests without clearing other overrides."""
+    targets = (get_ai_settings_dep, get_rag_service, get_rate_limiter)
+    sentinel = object()
+    previous = {key: app.dependency_overrides.get(key, sentinel) for key in targets}
+
+    enabled_ai_settings = get_ai_settings_dep().model_copy(update={"AI_ENABLED": True})
+    # VERIFY: confirm InMemoryRateLimiter constructor arguments in app/core/assistant_rate_limit.py
+    fresh_limiter = InMemoryRateLimiter(
+        max_requests=100,
+        window_seconds=60,
+    )
+
+    app.dependency_overrides[get_ai_settings_dep] = lambda: enabled_ai_settings
+    app.dependency_overrides[get_rag_service] = lambda: object()
+    app.dependency_overrides[get_rate_limiter] = lambda: fresh_limiter
+    try:
+        yield
+    finally:
+        for key, original in previous.items():
+            if original is sentinel:
+                app.dependency_overrides.pop(key, None)
+            else:
+                app.dependency_overrides[key] = original
+
+
+def _collect_dict_keys(payload: Any) -> set[str]:
+    """Recursively collect all dictionary keys from a JSON response structure."""
+    keys: set[str] = set()
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            keys.add(key)
+            keys.update(_collect_dict_keys(value))
+    elif isinstance(payload, list):
+        for item in payload:
+            keys.update(_collect_dict_keys(item))
+    return keys
+
+
+def _create_persisted_customer_order(
+    client: TestClient,
+    db_session: Session,
+    *,
+    full_name: str = "Aarav Sharma",
+    email: str = "aarav.sharma@leasyt.example",
+    category_name: str = "Cameras",
+    category_slug: str = "cameras",
+    product_name: str = "Sony A7 IV",
+    product_slug: str = "sony-a7-iv",
+    sku: str = "CAM-SONY-A7IV",
+    address_line_1: str = "42 Residency Road",
+    phone: str = "9876543210",
+    postal_code: str = "560025",
+) -> tuple[dict[str, str], Product, dict[str, Any]]:
+    """Create a real customer order through the existing setup helpers and order API."""
+    headers = _register_and_login_customer(
+        client,
+        full_name=full_name,
+        email=email,
+    )
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    if db_session.scalar(select(RentalSettings).limit(1)) is None:
+        _create_rental_settings(db_session)
+    if db_session.scalar(select(DeliverySettings).limit(1)) is None:
+        _create_delivery_settings(db_session)
+
+    category = db_session.scalar(select(Category).where(Category.slug == category_slug))
+    if category is None:
+        category = _create_category(db_session, name=category_name, slug=category_slug)
+
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name=product_name,
+        slug=product_slug,
+        sku=sku,
+    )
+
+    # VERIFY: confirm exact Warehouse and Inventory fields against
+    # test_create_order_success_persists_snapshots_payment_history_and_converts_cart
+    warehouse = Warehouse(
+        name="Main Hub",
+        code="HUB-01",
+        address="10 Industrial Area",
+        locality="Koramangala",
+        city="Bengaluru",
+        state="Karnataka",
+        postal_code="560034",
+        is_active=True,
+    )
+    db_session.add(warehouse)
+    db_session.flush()
+
+    inventory = Inventory(
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=0,
+    )
+    db_session.add(inventory)
+    db_session.commit()
+
+    address = _create_user_address(
+        db_session,
+        user_id=user.id,
+        full_name=full_name,
+        phone=phone,
+        address_line_1=address_line_1,
+        postal_code=postal_code,
+    )
+    _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        rental_start_date=_future_date(2),
+        rental_duration_days=3,
+        quantity=1,
+    )
+
+    # VERIFY: confirm exact POST /api/v1/orders payload keys against
+    # test_create_order_success_persists_snapshots_payment_history_and_converts_cart
+    order_response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+    assert order_response.status_code in (200, 201), order_response.text
+    order_data = order_response.json()
+    return headers, product, order_data
+
+
+def test_assistant_customer_order_lookup_requires_authentication(
+    client: TestClient,
+) -> None:
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Show me my recent orders."},
+        )
+
+    assert response.status_code == 401
+    assert response.headers.get("www-authenticate") == "Bearer"
+
+
+def test_assistant_customer_order_lookup_by_reference_returns_owned_order(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    headers, product, order_data = _create_persisted_customer_order(client, db_session)
+    order_ref = order_data["order_reference"]
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": f"Check the status of order {order_ref}"},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intent"] == AssistantIntent.CUSTOMER_ORDER_QUERY.value
+    assert body["status"] == "ok"
+    assert body["grounded"] is True
+    assert order_ref in body["answer"]
+
+    orders = body["customer_data"]["orders"]
+    assert len(orders) == 1
+
+    order_summary = orders[0]
+    assert order_summary["id"] == order_data["id"]
+    assert order_summary["order_reference"] == order_ref
+    assert order_summary["status"] == order_data["status"]
+    assert Decimal(order_summary["estimated_total"]) == Decimal(
+        str(order_data["estimated_total"])
+    )
+
+    assert len(order_summary["items"]) == 1
+    item = order_summary["items"][0]
+    assert item["product_id"] == product.id
+    assert item["product_name_snapshot"] == product.name
+    assert item["quantity"] == 1
+    assert item["rental_duration_days"] == 3
+
+
+def test_assistant_customer_recent_orders_returns_authenticated_customers_orders(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    headers, _, order_data = _create_persisted_customer_order(client, db_session)
+    order_ref = order_data["order_reference"]
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Show me my recent orders."},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intent"] == AssistantIntent.CUSTOMER_ORDER_QUERY.value
+    assert body["status"] == "ok"
+    assert body["grounded"] is True
+    assert order_ref in body["answer"]
+
+    orders = body["customer_data"]["orders"]
+    assert len(orders) == 1
+    assert orders[0]["order_reference"] == order_ref
+    assert orders[0]["status"] == order_data["status"]
+    assert orders[0]["items"] == []
+
+
+def test_assistant_customer_order_lookup_isolates_other_customers_order(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    _, product, customer_a_order = _create_persisted_customer_order(
+        client,
+        db_session,
+        full_name="Aarav Sharma",
+        email="aarav.sharma@leasyt.example",
+    )
+    customer_a_ref = customer_a_order["order_reference"]
+
+    customer_b_headers = _register_and_login_customer(
+        client,
+        full_name="Diya Nair",
+        email="diya.nair@leasyt.example",
+    )
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": f"Check the status of my order {customer_a_ref}"},
+            headers=customer_b_headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intent"] == AssistantIntent.CUSTOMER_ORDER_QUERY.value
+    assert body["status"] == "no_results"
+    assert body["grounded"] is False
+    assert body["customer_data"]["orders"] == []
+    assert product.name not in body["answer"]
+
+
+def test_assistant_customer_order_lookup_unknown_reference_returns_no_results(
+    client: TestClient,
+) -> None:
+    headers = _register_and_login_customer(client)
+    unknown_ref = "ORD-20261225-DEADBEEF"
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": f"Tell me about my order {unknown_ref}"},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intent"] == AssistantIntent.CUSTOMER_ORDER_QUERY.value
+    assert body["status"] == "no_results"
+    assert body["grounded"] is False
+    assert body["customer_data"]["orders"] == []
+
+
+def test_assistant_customer_order_lookup_multiple_references_returns_clarification(
+    client: TestClient,
+) -> None:
+    headers = _register_and_login_customer(client)
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={
+                "message": (
+                    "Check order ORD-20261225-A1B2C3D4 and ORD-20261225-11223344"
+                )
+            },
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["intent"] == AssistantIntent.CUSTOMER_ORDER_QUERY.value
+    assert body["status"] == "clarification"
+    assert body["grounded"] is False
+    assert body["customer_data"] is None
+    assert "one order reference" in body["answer"].lower()
+
+
+def test_assistant_customer_order_lookup_excludes_sensitive_fields(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    secret_sku = "INTERNAL-SKU-9988"
+    street_address = "42 Residency Road"
+    postal_code = "560025"
+    phone = "9876543210"
+
+    headers, _, order_data = _create_persisted_customer_order(
+        client,
+        db_session,
+        sku=secret_sku,
+        address_line_1=street_address,
+        postal_code=postal_code,
+        phone=phone,
+    )
+    order_ref = order_data["order_reference"]
+
+    with _assistant_overrides():
+        response = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": f"Check the status of my order {order_ref}"},
+            headers=headers,
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["customer_data"]["payments"] == []
+    assert body["customer_data"]["refunds"] == []
+    assert body["customer_data"]["requests"] == []
+
+    all_keys = _collect_dict_keys(body)
+    forbidden_keys = {
+        "product_sku",
+        "product_sku_snapshot",
+        "address",
+        "delivery_address",
+        "address_line_1",
+        "address_line_2",
+        "postal_code",
+        "phone",
+        "payment_id",
+        "status_history",
+        "user_id",
+    }
+    assert forbidden_keys.isdisjoint(all_keys)
+
+    raw_response = response.text
+    assert secret_sku not in raw_response
+    assert street_address not in raw_response
+    assert postal_code not in raw_response
+    assert phone not in raw_response

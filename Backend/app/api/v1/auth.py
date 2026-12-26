@@ -83,6 +83,17 @@ def get_current_user(
 
     return user
 
+def get_optional_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Return the active customer when credentials are supplied; otherwise None."""
+    if "authorization" not in request.headers:
+        return None
+
+    return get_current_user(credentials=credentials, db=db)
+
 
 @router.post(
     "/register",

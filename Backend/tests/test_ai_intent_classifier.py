@@ -18,6 +18,10 @@ def test_assistant_intent_enum_members_and_string_values() -> None:
         AssistantIntent.PRODUCT_DETAILS: "product_details",
         AssistantIntent.PRODUCT_RECOMMENDATION: "product_recommendation",
         AssistantIntent.PRODUCT_COMPARISON: "product_comparison",
+        AssistantIntent.CUSTOMER_ORDER_QUERY: "customer_order_query",
+        AssistantIntent.PAYMENT_STATUS: "payment_status",
+        AssistantIntent.REFUND_STATUS: "refund_status",
+        AssistantIntent.CUSTOMER_REQUEST_STATUS: "customer_request_status",
         AssistantIntent.UNKNOWN: "unknown",
     }
 
@@ -61,6 +65,7 @@ def test_constructor_rejects_invalid_max_message_length(invalid_limit: Any) -> N
 def test_classifies_knowledge_queries(message: str) -> None:
     classifier = IntentClassifier()
     assert classifier.classify(message) is AssistantIntent.KNOWLEDGE_QUERY
+    assert classifier.classify_intent(message) is AssistantIntent.KNOWLEDGE_QUERY
     assert classify_intent(message) is AssistantIntent.KNOWLEDGE_QUERY
 
 
@@ -156,6 +161,8 @@ def test_empty_invalid_single_word_and_non_string_inputs_return_unknown(
 ) -> None:
     classifier = IntentClassifier()
     assert classifier.classify(invalid_input) is AssistantIntent.UNKNOWN
+    assert classifier.classify_intent(invalid_input) is AssistantIntent.UNKNOWN
+    assert classify_intent(invalid_input) is AssistantIntent.UNKNOWN
 
 
 @pytest.mark.parametrize(
@@ -238,3 +245,191 @@ def test_whitespace_normalization_and_determinism() -> None:
 
     assert first is AssistantIntent.PRODUCT_COMPARISON
     assert second is AssistantIntent.PRODUCT_COMPARISON
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "My orders.",
+        "My recent orders.",
+        "My order details.",
+        "My order status.",
+        "Tracking my order.",
+        "Where is my order?",
+        "Has my order been delivered?",
+        "Show me my recent orders.",
+        "Check my order status.",
+        "What is the status of my order?",
+        "When will my order be delivered?",
+        "Do I have any active orders?",
+    ],
+)
+def test_classifies_customer_order_queries(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.CUSTOMER_ORDER_QUERY
+    assert classifier.classify_intent(message) is AssistantIntent.CUSTOMER_ORDER_QUERY
+    assert classify_intent(message) is AssistantIntent.CUSTOMER_ORDER_QUERY
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Did my payment succeed?",
+        "Is my payment confirmed?",
+        "What is my payment status?",
+        "Was my order payment completed?",
+        "My payment is pending.",
+        "Has my payment gone through?",
+        "Check my deposit payment status.",
+        "Why is my payment still pending?",
+        "Has my security deposit payment been received?",
+    ],
+)
+def test_classifies_payment_status_queries(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.PAYMENT_STATUS
+    assert classifier.classify_intent(message) is AssistantIntent.PAYMENT_STATUS
+    assert classify_intent(message) is AssistantIntent.PAYMENT_STATUS
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Where is my refund?",
+        "What is my refund status?",
+        "Has my refund been processed?",
+        "Is my refund completed?",
+        "My refund is still pending.",
+        "Is my security deposit refund credited?",
+        "When will I receive my refund?",
+        "Check my refund status.",
+        "Did I receive my refund yet?",
+        "What happened to my refund?",
+    ],
+)
+def test_classifies_refund_status_queries(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.REFUND_STATUS
+    assert classifier.classify_intent(message) is AssistantIntent.REFUND_STATUS
+    assert classify_intent(message) is AssistantIntent.REFUND_STATUS
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "What is the status of my cancellation request?",
+        "Has my return request been approved?",
+        "Is my rental extension request pending?",
+        "What happened to my submitted request?",
+        "Check my cancellation request status.",
+        "Has my tenure extension request been approved?",
+        "Any update on my return request?",
+        "What is my return request status?",
+        "My extension request is still pending.",
+    ],
+)
+def test_classifies_customer_request_status_queries(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.CUSTOMER_REQUEST_STATUS
+    assert classifier.classify_intent(message) is AssistantIntent.CUSTOMER_REQUEST_STATUS
+    assert classify_intent(message) is AssistantIntent.CUSTOMER_REQUEST_STATUS
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "order",
+        "my order",
+        "order status",
+        "status",
+        "payment",
+        "payment status",
+        "refund",
+        "refund status",
+        "request",
+        "my request",
+        "cancel",
+        "return",
+        "I want a refund",
+        "my cancellation request",
+    ],
+)
+def test_generic_and_vague_customer_messages_return_unknown(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.UNKNOWN
+    assert classifier.classify_intent(message) is AssistantIntent.UNKNOWN
+    assert classify_intent(message) is AssistantIntent.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "How do I cancel my order?",
+        "How can I request a refund?",
+        "How do I return a rental?",
+        "How do I track my order?",
+        "How can I extend my rental?",
+        "How do I make a payment?",
+        "Can I cancel my order?",
+        "Can I extend my rental?",
+        "What is your cancellation policy?",
+        "What is your return policy?",
+        "How do refunds work?",
+        "What payment methods do you accept?",
+    ],
+)
+def test_howto_and_policy_questions_remain_knowledge_query(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.KNOWLEDGE_QUERY
+    assert classifier.classify_intent(message) is AssistantIntent.KNOWLEDGE_QUERY
+    assert classify_intent(message) is AssistantIntent.KNOWLEDGE_QUERY
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Where is my order and what is my refund status?",
+        "Did my payment succeed and has my order been delivered?",
+        "What is my refund status and has my return request been approved?",
+        "Check my payment and refund status.",
+        "Check my order and payment status.",
+        "What is your refund policy and has my refund been processed?",
+        "How do I cancel my order and what is my payment status?",
+        "Show me washing machines for rent and where is my order?",
+        "Compare Bosch vs LG washing machine and recommend a fridge.",
+    ],
+)
+def test_multiple_distinct_intents_return_unknown(message: str) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is AssistantIntent.UNKNOWN
+    assert classifier.classify_intent(message) is AssistantIntent.UNKNOWN
+    assert classify_intent(message) is AssistantIntent.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("raw_message", "expected_intent"),
+    [
+        ("  SHOW   me\tmy   recent\n orders.  ", AssistantIntent.CUSTOMER_ORDER_QUERY),
+        ("  WAS   my   order\n payment   completed? ", AssistantIntent.PAYMENT_STATUS),
+        ("\tHAS  my\n refund   been   processed? ", AssistantIntent.REFUND_STATUS),
+        (
+            "  What  is   the\tstatus  of  my\ncancellation   request?  ",
+            AssistantIntent.CUSTOMER_REQUEST_STATUS,
+        ),
+        (
+            "  Is  my\trental\n  extension   request   pending?  ",
+            AssistantIntent.CUSTOMER_REQUEST_STATUS,
+        ),
+        ("  HOW  do\t I   return\na  rental? ", AssistantIntent.KNOWLEDGE_QUERY),
+    ],
+)
+def test_whitespace_normalization_and_determinism_for_new_intents(
+    raw_message: str, expected_intent: AssistantIntent
+) -> None:
+    classifier = IntentClassifier()
+    results_classify = [classifier.classify(raw_message) for _ in range(3)]
+    results_classify_intent = [classifier.classify_intent(raw_message) for _ in range(3)]
+
+    assert all(result is expected_intent for result in results_classify)
+    assert all(result is expected_intent for result in results_classify_intent)
+    assert classify_intent(raw_message) is expected_intent

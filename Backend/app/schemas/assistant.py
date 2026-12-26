@@ -1,10 +1,12 @@
-from __future__ import annotations
-
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from app.models.customer_request import CustomerRequestStatus, CustomerRequestType
+from app.models.order import OrderStatus, PaymentMethod
+from app.models.payment import PaymentStatus, RefundStatus
 from app.services.ai.intent_classifier import AssistantIntent
 
 ChatRole = Literal["user", "assistant"]
@@ -99,6 +101,121 @@ class CatalogueProductResponse(BaseModel):
     def serialize_monetary_decimal(cls, value: Decimal) -> str:
         return format(value, "f")
 
+class CustomerOrderItemSummary(BaseModel):
+    """Customer-safe rental order item summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: str | None = Field(default=None, min_length=1, max_length=64)
+    product_name_snapshot: str = Field(..., min_length=1, max_length=255)
+    daily_rental_price_snapshot: Decimal = Field(..., ge=Decimal("0"))
+    security_deposit_snapshot: Decimal = Field(..., ge=Decimal("0"))
+    rental_start_date: date
+    rental_duration_days: int = Field(..., ge=1)
+    rental_end_date: date
+    quantity: int = Field(..., ge=1)
+
+    @field_serializer(
+        "daily_rental_price_snapshot",
+        "security_deposit_snapshot",
+        when_used="json",
+    )
+    @classmethod
+    def serialize_monetary_decimal(cls, value: Decimal) -> str:
+        return format(value, "f")
+
+class CustomerOrderSummary(BaseModel):
+    """Customer-safe summary of a rental order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, max_length=64)
+    order_reference: str = Field(..., min_length=1, max_length=64)
+    status: OrderStatus
+    payment_method: PaymentMethod
+    rental_subtotal: Decimal = Field(..., ge=Decimal("0"))
+    discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    delivery_fee: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    security_deposit: Decimal = Field(..., ge=Decimal("0"))
+    estimated_total: Decimal = Field(..., ge=Decimal("0"))
+    created_at: datetime
+    updated_at: datetime | None = None
+    items: list[CustomerOrderItemSummary] = Field(default_factory=list)
+
+    @field_serializer(
+        "rental_subtotal",
+        "discount_amount",
+        "delivery_fee",
+        "security_deposit",
+        "estimated_total",
+        when_used="json",
+    )
+    @classmethod
+    def serialize_monetary_decimal(cls, value: Decimal) -> str:
+        return format(value, "f")
+
+class CustomerPaymentSummary(BaseModel):
+    """Customer-safe payment summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, max_length=64)
+    order_id: str = Field(..., min_length=1, max_length=64)
+    payment_method: PaymentMethod
+    status: PaymentStatus
+    amount: Decimal = Field(..., ge=Decimal("0"))
+    currency: str = Field(default="INR", min_length=3, max_length=10)
+    created_at: datetime
+    updated_at: datetime | None = None
+
+    @field_serializer("amount", when_used="json")
+    @classmethod
+    def serialize_monetary_decimal(cls, value: Decimal) -> str:
+        return format(value, "f")
+
+class CustomerRefundSummary(BaseModel):
+    """Customer-safe refund summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, max_length=64)
+    order_id: str = Field(..., min_length=1, max_length=64)
+    payment_id: str | None = Field(default=None, min_length=1, max_length=64)
+    amount: Decimal = Field(..., ge=Decimal("0"))
+    status: RefundStatus
+    reason: str | None = Field(default=None, max_length=500)
+    created_at: datetime
+    updated_at: datetime | None = None
+
+    @field_serializer("amount", when_used="json")
+    @classmethod
+    def serialize_monetary_decimal(cls, value: Decimal) -> str:
+        return format(value, "f")
+
+class CustomerRequestSummary(BaseModel):
+    """Customer-safe cancellation, return, or extension request summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., min_length=1, max_length=64)
+    order_id: str = Field(..., min_length=1, max_length=64)
+    request_type: CustomerRequestType
+    status: CustomerRequestStatus
+    reason: str | None = Field(default=None, max_length=500)
+    requested_extension_days: int | None = Field(default=None, ge=1)
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+
+class CustomerAssistantData(BaseModel):
+    """Customer-safe transactional summaries."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    orders: list[CustomerOrderSummary] = Field(default_factory=list)
+    payments: list[CustomerPaymentSummary] = Field(default_factory=list)
+    refunds: list[CustomerRefundSummary] = Field(default_factory=list)
+    requests: list[CustomerRequestSummary] = Field(default_factory=list)
 
 class AssistantTurnResponse(BaseModel):
     """Structured RAG and catalogue response for Jinjurli."""
@@ -110,6 +227,7 @@ class AssistantTurnResponse(BaseModel):
     products: list[CatalogueProductResponse] = Field(default_factory=list)
     grounded: bool
     model: str | None = None
+    customer_data: CustomerAssistantData | None = None
     intent: AssistantIntent | None = None
     status: Literal["ok", "no_evidence", "clarification", "no_results"]
 

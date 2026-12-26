@@ -22,7 +22,6 @@ from app.services.ai.exceptions import (
 )
 from app.services.ai.ollama_client import OllamaChatResult, OllamaClient, OllamaHealthStatus
 from app.services.ai.pdf_ingestion import IngestionSummary, PDFIngestionPipeline
-from app.services.ai.rag_service import RAGService, RAGTurnResult
 from app.services.ai.vector_store import SQLiteVectorStore
 
 __all__ = [
@@ -43,8 +42,6 @@ __all__ = [
     "OllamaTimeoutError",
     "PDFIngestionError",
     "PDFIngestionPipeline",
-    "RAGService",
-    "RAGTurnResult",
     "RateLimitExceededError",
     "SQLiteVectorStore",
     "VectorStoreCorruptedError",

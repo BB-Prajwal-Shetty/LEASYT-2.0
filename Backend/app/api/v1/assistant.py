@@ -5,14 +5,25 @@ from dataclasses import dataclass
 from decimal import Decimal
 import logging
 import re
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.auth import get_optional_current_user
 from app.core.ai_config import AISettings
 from app.core.assistant_rate_limit import rate_limit_assistant_requests
 from app.core.config import get_settings
 from app.database.connection import get_db
+from app.models import Order
+from app.models.customer_request import (
+    CustomerRequest,
+    CustomerRequestStatus,
+    CustomerRequestType,
+)
+from app.models.payment import Payment, PaymentStatus, Refund, RefundStatus
+from app.models.user import User
 from app.schemas.assistant import (
     AssistantHealthResponse,
     AssistantTurnRequest,
@@ -20,6 +31,12 @@ from app.schemas.assistant import (
     CatalogueProductAttributeResponse,
     CatalogueProductImageResponse,
     CatalogueProductResponse,
+    CustomerAssistantData,
+    CustomerOrderItemSummary,
+    CustomerOrderSummary,
+    CustomerPaymentSummary,
+    CustomerRefundSummary,
+    CustomerRequestSummary,
 )
 from app.services.ai.catalogue_service import (
     CatalogueCategory,
@@ -47,15 +64,103 @@ from app.services.ai.exceptions import (
     VectorStoreCorruptedError,
     VectorStoreError,
 )
-from app.services.ai.intent_classifier import AssistantIntent, IntentClassifier
+from app.services.ai.intent_classifier import (
+    AssistantIntent,
+    IntentClassifier,
+    UnsupportedActionType,
+)
 from app.services.ai.ollama_client import OllamaClient
 from app.services.ai.rag_service import RAGService
 from app.services.ai.recommendation_service import RecommendationService
 from app.services.ai.vector_store import SQLiteVectorStore
+from app.services.customer_request_service import list_customer_requests
+from app.services.order_service import (
+    get_customer_order_detail,
+    list_customer_orders,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/assistant", tags=["Assistant"])
+
+_CUSTOMER_SPECIFIC_INTENTS = frozenset(
+    {
+        AssistantIntent.CUSTOMER_ORDER_QUERY,
+        AssistantIntent.PAYMENT_STATUS,
+        AssistantIntent.REFUND_STATUS,
+        AssistantIntent.CUSTOMER_REQUEST_STATUS,
+    }
+)
+
+_ORDER_REFERENCE_EXTRACT_PATTERN = re.compile(
+    r"\bORD-\d{8}-[A-F0-9]{8}\b",
+    re.IGNORECASE,
+)
+
+_PAYMENT_STATUS_DESCRIPTIONS: dict[PaymentStatus, str] = {
+    PaymentStatus.INITIATED: "initiated (payment has not been completed yet)",
+    PaymentStatus.PENDING: "pending (awaiting payment completion)",
+    PaymentStatus.SUCCEEDED: "succeeded",
+    PaymentStatus.FAILED: "failed (payment was not completed)",
+    PaymentStatus.CANCELLED: "cancelled (payment was not completed)",
+}
+
+_REFUND_STATUS_DESCRIPTIONS: dict[RefundStatus, str] = {
+    RefundStatus.REQUESTED: "requested (not yet approved or completed)",
+    RefundStatus.APPROVED: "approved (not yet processed or completed)",
+    RefundStatus.PROCESSING: "processing (in progress, not yet completed)",
+    RefundStatus.COMPLETED: "completed",
+    RefundStatus.FAILED: "failed (not completed)",
+    RefundStatus.REJECTED: "rejected",
+}
+
+_CUSTOMER_REQUEST_STATUS_DESCRIPTIONS: dict[CustomerRequestStatus, str] = {
+    CustomerRequestStatus.PENDING: "pending review (not yet approved or completed)",
+    CustomerRequestStatus.APPROVED: "approved",
+    CustomerRequestStatus.REJECTED: "rejected",
+    CustomerRequestStatus.COMPLETED: "completed",
+}
+
+_UNSUPPORTED_ACTION_RESPONSES: dict[UnsupportedActionType, str] = {
+    UnsupportedActionType.CANCEL_ORDER: (
+        "I cannot cancel orders directly, and no order or booking has been cancelled. "
+        "Please submit a cancellation request through your LEASYT account orders page or contact LEASYT support. "
+        "If you are signed in and have already submitted a cancellation request, I can check its current status for you."
+    ),
+    UnsupportedActionType.EXTEND_RENTAL: (
+        "I cannot extend or renew rentals directly, and no rental period has been changed. "
+        "Please submit a rental extension request from your LEASYT account orders page or contact LEASYT support. "
+        "If you are signed in and have already submitted an extension request, I can check its current status for you."
+    ),
+    UnsupportedActionType.INITIATE_REFUND: (
+        "I cannot initiate, approve, or process refunds directly, and no refund has been started. "
+        "Please follow the order cancellation or return workflow in your LEASYT account or contact LEASYT support. "
+        "If you are signed in, I can check the current status of an existing refund record for you."
+    ),
+    UnsupportedActionType.COMPLETE_RETURN_OR_PICKUP: (
+        "I cannot complete returns or schedule pickups directly, and no return or pickup has been scheduled. "
+        "Please submit a return request from your LEASYT account orders page or contact LEASYT support for pickup coordination. "
+        "If you are signed in and have already submitted a return request, I can check its current status for you."
+    ),
+    UnsupportedActionType.MODIFY_ORDER_OR_RECORD: (
+        "I cannot place bookings, modify orders, or update customer records directly, and no changes have been made. "
+        "Please use the relevant booking, order, or profile pages in your LEASYT account, or contact LEASYT support for assistance."
+    ),
+}
+
+_CAPABILITY_GUIDANCE_ANSWER = (
+    "I can help you browse, compare, and get recommendations from the active rental catalogue, "
+    "answer general policy questions grounded in confirmed LEASYT customer documentation, and "
+    "(when you are signed in) check the read-only status of your own orders, payments, refunds, and submitted requests. "
+    "I cannot place bookings, cancel orders, extend rentals, initiate refunds, complete returns, schedule pickups, "
+    "or modify orders or account records. For any of those actions, please use your LEASYT account workflows or contact LEASYT support."
+)
+
+_REQUEST_TYPE_PATTERNS: tuple[tuple[re.Pattern[str], CustomerRequestType], ...] = (
+    (re.compile(r"\bcancell?(?:ation)?\b", re.IGNORECASE), CustomerRequestType.CANCELLATION),
+    (re.compile(r"\b(?:return|pickup)\b", re.IGNORECASE), CustomerRequestType.RETURN),
+    (re.compile(r"\b(?:extension|extend)\b", re.IGNORECASE), CustomerRequestType.EXTENSION),
+)
 
 _SEARCH_PREFIX_PATTERN = re.compile(
     r"^(?:can\s+you\s+|could\s+you\s+|please\s+)?"
@@ -872,6 +977,594 @@ def _clarification_response(
     )
 
 
+def _to_customer_order_item_summary(
+    item,
+) -> CustomerOrderItemSummary:
+    return CustomerOrderItemSummary(
+        product_id=item.product_id,
+        product_name_snapshot=item.product_name,
+        daily_rental_price_snapshot=item.daily_rental_price,
+        security_deposit_snapshot=item.security_deposit,
+        rental_start_date=item.rental_start_date,
+        rental_duration_days=item.rental_duration_days,
+        rental_end_date=item.rental_end_date,
+        quantity=item.quantity,
+    )
+
+
+def _to_customer_order_summary(
+    order,
+    items=(),
+) -> CustomerOrderSummary:
+    return CustomerOrderSummary(
+        id=order.id,
+        order_reference=order.order_reference,
+        status=order.status,
+        payment_method=order.payment_method,
+        rental_subtotal=order.rental_subtotal,
+        discount_amount=order.discount_amount,
+        delivery_fee=order.delivery_fee,
+        security_deposit=order.security_deposit,
+        estimated_total=order.estimated_total,
+        created_at=order.created_at,
+        updated_at=getattr(order, "updated_at", None),
+        items=list(items),
+    )
+
+
+def _to_customer_payment_summary(payment: Payment) -> CustomerPaymentSummary:
+    """Map a Payment record to a customer-safe summary excluding provider and transaction refs."""
+    return CustomerPaymentSummary(
+        id=payment.id,
+        order_id=payment.order_id,
+        payment_method=payment.payment_method,
+        status=payment.status,
+        amount=payment.amount,
+        currency=payment.currency,
+        created_at=payment.created_at,
+        updated_at=payment.updated_at,
+    )
+
+
+def _to_customer_refund_summary(refund: Refund) -> CustomerRefundSummary:
+    """Map a Refund record to a customer-safe summary excluding external references."""
+    return CustomerRefundSummary(
+        id=refund.id,
+        order_id=refund.order_id,
+        payment_id=refund.payment_id,
+        amount=refund.amount,
+        status=refund.status,
+        reason=refund.reason,
+        created_at=refund.created_at,
+        updated_at=refund.updated_at,
+    )
+
+
+def _to_customer_request_summary(
+    customer_request: CustomerRequest,
+) -> CustomerRequestSummary:
+    """Map a CustomerRequest record to a customer-safe summary excluding admin fields."""
+    return CustomerRequestSummary(
+        id=customer_request.id,
+        order_id=customer_request.order_id,
+        request_type=customer_request.request_type,
+        status=customer_request.status,
+        reason=customer_request.reason,
+        requested_extension_days=customer_request.requested_extension_days,
+        reviewed_at=customer_request.reviewed_at,
+        created_at=customer_request.created_at,
+        updated_at=customer_request.updated_at,
+    )
+
+
+def _extract_order_references(message: str) -> list[str]:
+    """Extract unique normalized ORD-YYYYMMDD-XXXXXXXX references from a message."""
+    matches = [match.group(0).upper() for match in _ORDER_REFERENCE_EXTRACT_PATTERN.finditer(message)]
+    return list(dict.fromkeys(matches))
+
+
+def _format_order_status_label(status_value: Any) -> str:
+    raw = status_value.value if hasattr(status_value, "value") else str(status_value)
+    return raw.replace("_", " ")
+
+
+def _extract_requested_customer_request_type(
+    message: str,
+) -> CustomerRequestType | None:
+    """Identify a single requested CustomerRequestType if explicitly mentioned."""
+    matched_types = {
+        request_type
+        for pattern, request_type in _REQUEST_TYPE_PATTERNS
+        if pattern.search(message) is not None
+    }
+    if len(matched_types) == 1:
+        return next(iter(matched_types))
+    return None
+
+
+def _resolve_single_customer_order(
+    db: Session,
+    *,
+    current_user: User,
+    message: str,
+    intent: AssistantIntent,
+    empty_data: CustomerAssistantData,
+) -> tuple[Order | None, AssistantTurnResponse | None]:
+    """Validate optional ORD-YYYYMMDD-XXXXXXXX references against the authenticated customer."""
+    references = _extract_order_references(message)
+    if len(references) > 1:
+        return None, _clarification_response(
+            intent=intent,
+            answer=(
+                "I found multiple order references in your message. "
+                "Please share one order reference at a time so I can check it for you."
+            ),
+        )
+
+    if len(references) == 1:
+        extracted_reference = references[0]
+        order = db.scalar(
+            select(Order).where(
+                Order.order_reference == extracted_reference,
+                Order.user_id == current_user.id,
+            )
+        )
+        if order is None:
+            return None, AssistantTurnResponse(
+                answer=(
+                    f"I could not find an order with reference {extracted_reference} "
+                    "in your account."
+                ),
+                sources=[],
+                products=[],
+                customer_data=empty_data,
+                grounded=False,
+                model=None,
+                intent=intent,
+                status="no_results",
+            )
+        return order, None
+
+    return None, None
+
+
+def _handle_customer_order_query(
+    *,
+    message: str,
+    current_user: User,
+    db: Session,
+) -> AssistantTurnResponse:
+    """Handle read-only authenticated customer order lookups (recent list or explicit reference)."""
+    scoped_order, early_response = _resolve_single_customer_order(
+        db,
+        current_user=current_user,
+        message=message,
+        intent=AssistantIntent.CUSTOMER_ORDER_QUERY,
+        empty_data=CustomerAssistantData(orders=[]),
+    )
+    if early_response is not None:
+        return early_response
+
+    if scoped_order is not None:
+        order_detail = get_customer_order_detail(
+            db,
+            user=current_user,
+            order_id=scoped_order.id,
+        )
+        detail_header = getattr(order_detail, "order", order_detail)
+        detail_items = getattr(order_detail, "items", [])
+        mapped_items = [_to_customer_order_item_summary(item) for item in detail_items]
+        order_summary = _to_customer_order_summary(detail_header, items=mapped_items)
+
+        status_label = _format_order_status_label(order_summary.status)
+        item_count = len(order_summary.items)
+        item_noun = "item" if item_count == 1 else "items"
+        total_formatted = format(order_summary.estimated_total, "f")
+
+        return AssistantTurnResponse(
+            answer=(
+                f"Order {order_summary.order_reference} is currently {status_label}, "
+                f"includes {item_count} rental {item_noun}, and has an estimated total of "
+                f"INR {total_formatted}."
+            ),
+            sources=[],
+            products=[],
+            customer_data=CustomerAssistantData(orders=[order_summary]),
+            grounded=True,
+            model=None,
+            intent=AssistantIntent.CUSTOMER_ORDER_QUERY,
+            status="ok",
+        )
+
+    order_list = list_customer_orders(
+        db,
+        user=current_user,
+        offset=0,
+        limit=10,
+    )
+    raw_orders = getattr(order_list, "items", None)
+    if raw_orders is None:
+        raw_orders = getattr(order_list, "orders", [])
+
+    order_summaries = [_to_customer_order_summary(order) for order in raw_orders]
+    if not order_summaries:
+        return AssistantTurnResponse(
+            answer="You do not have any orders in your account yet.",
+            sources=[],
+            products=[],
+            customer_data=CustomerAssistantData(orders=[]),
+            grounded=False,
+            model=None,
+            intent=AssistantIntent.CUSTOMER_ORDER_QUERY,
+            status="no_results",
+        )
+
+    count = len(order_summaries)
+    order_noun = "order" if count == 1 else "orders"
+    highlighted = ", ".join(
+        f"{summary.order_reference} ({_format_order_status_label(summary.status)})"
+        for summary in order_summaries[:3]
+    )
+    return AssistantTurnResponse(
+        answer=f"You have {count} recent {order_noun}: {highlighted}.",
+        sources=[],
+        products=[],
+        customer_data=CustomerAssistantData(orders=order_summaries),
+        grounded=True,
+        model=None,
+        intent=AssistantIntent.CUSTOMER_ORDER_QUERY,
+        status="ok",
+    )
+
+
+def _handle_payment_status_query(
+    *,
+    message: str,
+    current_user: User,
+    db: Session,
+) -> AssistantTurnResponse:
+    """Handle read-only authenticated customer payment status lookups."""
+    scoped_order, early_response = _resolve_single_customer_order(
+        db,
+        current_user=current_user,
+        message=message,
+        intent=AssistantIntent.PAYMENT_STATUS,
+        empty_data=CustomerAssistantData(payments=[]),
+    )
+    if early_response is not None:
+        return early_response
+
+    stmt = (
+        select(Payment, Order.order_reference)
+        .join(Order, Payment.order_id == Order.id)
+        .where(Order.user_id == current_user.id)
+    )
+    if scoped_order is not None:
+        stmt = stmt.where(Payment.order_id == scoped_order.id)
+
+    rows = db.execute(
+        stmt.order_by(Payment.created_at.desc(), Payment.id.desc()).limit(10)
+    ).all()
+
+    if not rows:
+        answer = (
+            f"There are no payment records found for order {scoped_order.order_reference} "
+            "in your account."
+            if scoped_order is not None
+            else "You do not have any payment records in your account."
+        )
+        return AssistantTurnResponse(
+            answer=answer,
+            sources=[],
+            products=[],
+            customer_data=CustomerAssistantData(payments=[]),
+            grounded=False,
+            model=None,
+            intent=AssistantIntent.PAYMENT_STATUS,
+            status="no_results",
+        )
+
+    payment_summaries = [_to_customer_payment_summary(payment) for payment, _ in rows]
+    latest_payment, latest_order_ref = rows[0]
+    status_desc = _PAYMENT_STATUS_DESCRIPTIONS[latest_payment.status]
+    method_label = _format_order_status_label(latest_payment.payment_method)
+    amount_str = format(latest_payment.amount, "f")
+
+    if len(rows) == 1:
+        answer = (
+            f"Your payment of {latest_payment.currency} {amount_str} via {method_label} "
+            f"for order {latest_order_ref} is currently {status_desc}."
+        )
+    else:
+        recent_items = ", ".join(
+            f"{order_ref} ({_format_order_status_label(payment.status)})"
+            for payment, order_ref in rows[:3]
+        )
+        answer = (
+            f"You have {len(rows)} recent payment records. Your most recent payment of "
+            f"{latest_payment.currency} {amount_str} via {method_label} for order "
+            f"{latest_order_ref} is currently {status_desc} (recent: {recent_items})."
+        )
+
+    return AssistantTurnResponse(
+        answer=answer,
+        sources=[],
+        products=[],
+        customer_data=CustomerAssistantData(payments=payment_summaries),
+        grounded=True,
+        model=None,
+        intent=AssistantIntent.PAYMENT_STATUS,
+        status="ok",
+    )
+
+
+def _handle_refund_status_query(
+    *,
+    message: str,
+    current_user: User,
+    db: Session,
+) -> AssistantTurnResponse:
+    """Handle read-only authenticated customer refund status lookups."""
+    scoped_order, early_response = _resolve_single_customer_order(
+        db,
+        current_user=current_user,
+        message=message,
+        intent=AssistantIntent.REFUND_STATUS,
+        empty_data=CustomerAssistantData(refunds=[]),
+    )
+    if early_response is not None:
+        return early_response
+
+    stmt = (
+        select(Refund, Order.order_reference)
+        .join(Order, Refund.order_id == Order.id)
+        .where(Order.user_id == current_user.id)
+    )
+    if scoped_order is not None:
+        stmt = stmt.where(Refund.order_id == scoped_order.id)
+
+    rows = db.execute(
+        stmt.order_by(Refund.created_at.desc(), Refund.id.desc()).limit(10)
+    ).all()
+
+    if not rows:
+        answer = (
+            f"There are no refund records found for order {scoped_order.order_reference} "
+            "in your account."
+            if scoped_order is not None
+            else "You do not have any refund records in your account."
+        )
+        return AssistantTurnResponse(
+            answer=answer,
+            sources=[],
+            products=[],
+            customer_data=CustomerAssistantData(refunds=[]),
+            grounded=False,
+            model=None,
+            intent=AssistantIntent.REFUND_STATUS,
+            status="no_results",
+        )
+
+    refund_summaries = [_to_customer_refund_summary(refund) for refund, _ in rows]
+    latest_refund, latest_order_ref = rows[0]
+    status_desc = _REFUND_STATUS_DESCRIPTIONS[latest_refund.status]
+    amount_str = format(latest_refund.amount, "f")
+
+    if len(rows) == 1:
+        answer = (
+            f"Your refund of INR {amount_str} for order {latest_order_ref} "
+            f"is currently {status_desc}."
+        )
+    else:
+        recent_items = ", ".join(
+            f"{order_ref} ({_format_order_status_label(refund.status)})"
+            for refund, order_ref in rows[:3]
+        )
+        answer = (
+            f"You have {len(rows)} recent refund records. Your most recent refund of "
+            f"INR {amount_str} for order {latest_order_ref} is currently {status_desc} "
+            f"(recent: {recent_items})."
+        )
+
+    return AssistantTurnResponse(
+        answer=answer,
+        sources=[],
+        products=[],
+        customer_data=CustomerAssistantData(refunds=refund_summaries),
+        grounded=True,
+        model=None,
+        intent=AssistantIntent.REFUND_STATUS,
+        status="ok",
+    )
+
+
+def _handle_customer_request_status_query(
+    *,
+    message: str,
+    current_user: User,
+    db: Session,
+) -> AssistantTurnResponse:
+    """Handle read-only authenticated customer cancellation, return, and extension request lookups."""
+    scoped_order, early_response = _resolve_single_customer_order(
+        db,
+        current_user=current_user,
+        message=message,
+        intent=AssistantIntent.CUSTOMER_REQUEST_STATUS,
+        empty_data=CustomerAssistantData(requests=[]),
+    )
+    if early_response is not None:
+        return early_response
+
+    requested_type = _extract_requested_customer_request_type(message)
+
+    if scoped_order is not None:
+        stmt = select(CustomerRequest).where(
+            CustomerRequest.user_id == current_user.id,
+            CustomerRequest.order_id == scoped_order.id,
+        )
+        if requested_type is not None:
+            stmt = stmt.where(CustomerRequest.request_type == requested_type)
+        requests = list(
+            db.scalars(
+                stmt.order_by(
+                    CustomerRequest.created_at.desc(),
+                    CustomerRequest.id.desc(),
+                ).limit(10)
+            ).all()
+        )
+    else:
+        request_page = list_customer_requests(
+            db,
+            user=current_user,
+            offset=0,
+            limit=10,
+        )
+        raw_requests = list(request_page["items"])
+        total_requests = int(request_page["total"])
+
+        if requested_type is not None:
+            requests = [
+                req for req in raw_requests if req.request_type == requested_type
+            ]
+            if not requests and total_requests > len(raw_requests):
+                requests = list(
+                    db.scalars(
+                        select(CustomerRequest)
+                        .where(
+                            CustomerRequest.user_id == current_user.id,
+                            CustomerRequest.request_type == requested_type,
+                        )
+                        .order_by(
+                            CustomerRequest.created_at.desc(),
+                            CustomerRequest.id.desc(),
+                        )
+                        .limit(10)
+                    ).all()
+                )
+        else:
+            requests = raw_requests
+
+    if not requests:
+        type_label = (
+            f"{_format_order_status_label(requested_type)} "
+            if requested_type is not None
+            else "submitted "
+        )
+        answer = (
+            f"There are no {type_label}requests found for order {scoped_order.order_reference} "
+            "in your account."
+            if scoped_order is not None
+            else f"You do not have any {type_label}requests in your account."
+        )
+        return AssistantTurnResponse(
+            answer=answer,
+            sources=[],
+            products=[],
+            customer_data=CustomerAssistantData(requests=[]),
+            grounded=False,
+            model=None,
+            intent=AssistantIntent.CUSTOMER_REQUEST_STATUS,
+            status="no_results",
+        )
+
+    order_ids = list({req.order_id for req in requests})
+    order_refs_by_id: dict[str, str] = {}
+    if order_ids:
+        ref_rows = db.execute(
+            select(Order.id, Order.order_reference).where(
+                Order.id.in_(order_ids),
+                Order.user_id == current_user.id,
+            )
+        ).all()
+        order_refs_by_id = {order_id: order_ref for order_id, order_ref in ref_rows}
+
+    request_summaries = [_to_customer_request_summary(req) for req in requests]
+    latest_req = requests[0]
+    type_label = _format_order_status_label(latest_req.request_type)
+    status_desc = _CUSTOMER_REQUEST_STATUS_DESCRIPTIONS[latest_req.status]
+    created_date = latest_req.created_at.strftime("%Y-%m-%d")
+    order_ref = order_refs_by_id.get(latest_req.order_id)
+    order_clause = f" for order {order_ref}" if order_ref else ""
+
+    if len(requests) == 1:
+        answer = (
+            f"Your {type_label} request ({latest_req.id}){order_clause} "
+            f"submitted on {created_date} is currently {status_desc}."
+        )
+    else:
+        recent_items = ", ".join(
+            f"{_format_order_status_label(req.request_type)} "
+            f"({order_refs_by_id.get(req.order_id, 'order')}: "
+            f"{_format_order_status_label(req.status)})"
+            for req in requests[:3]
+        )
+        answer = (
+            f"You have {len(requests)} matching requests. Your most recent {type_label} "
+            f"request ({latest_req.id}){order_clause} submitted on {created_date} is "
+            f"currently {status_desc} (recent: {recent_items})."
+        )
+
+    return AssistantTurnResponse(
+        answer=answer,
+        sources=[],
+        products=[],
+        customer_data=CustomerAssistantData(requests=request_summaries),
+        grounded=True,
+        model=None,
+        intent=AssistantIntent.CUSTOMER_REQUEST_STATUS,
+        status="ok",
+    )
+
+
+def _handle_customer_status_intent(
+    *,
+    intent: AssistantIntent,
+    message: str,
+    current_user: User | None,
+    db: Session,
+) -> AssistantTurnResponse:
+    """Require an authenticated customer and dispatch supported read-only customer lookups."""
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required to access your order, payment, refund, or request status.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if intent is AssistantIntent.CUSTOMER_ORDER_QUERY:
+        return _handle_customer_order_query(
+            message=message,
+            current_user=current_user,
+            db=db,
+        )
+
+    if intent is AssistantIntent.PAYMENT_STATUS:
+        return _handle_payment_status_query(
+            message=message,
+            current_user=current_user,
+            db=db,
+        )
+
+    if intent is AssistantIntent.REFUND_STATUS:
+        return _handle_refund_status_query(
+            message=message,
+            current_user=current_user,
+            db=db,
+        )
+
+    if intent is AssistantIntent.CUSTOMER_REQUEST_STATUS:
+        return _handle_customer_request_status_query(
+            message=message,
+            current_user=current_user,
+            db=db,
+        )
+
+    return _clarification_response(
+        intent=intent,
+        answer="Could you clarify which account status you would like me to check?",
+    )
+
+
 @router.post(
     "/turn",
     response_model=AssistantTurnResponse,
@@ -879,6 +1572,8 @@ def _clarification_response(
 )
 async def assistant_turn(
     payload: AssistantTurnRequest,
+    current_user: User | None = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
     _: None = Depends(enforce_request_size_limit),
     __: None = Depends(rate_limit_assistant_requests),
     settings: AISettings = Depends(get_ai_settings_dep),
@@ -897,6 +1592,27 @@ async def assistant_turn(
     try:
         _validate_turn_limits(payload, settings)
         intent = intent_classifier.classify(payload.message)
+
+        if intent in _CUSTOMER_SPECIFIC_INTENTS:
+            return _handle_customer_status_intent(
+                intent=intent,
+                message=payload.message,
+                current_user=current_user,
+                db=db,
+            )
+
+        unsupported_action = intent_classifier.classify_unsupported_action(payload.message)
+        if unsupported_action is not None:
+            return _clarification_response(
+                intent=intent,
+                answer=_UNSUPPORTED_ACTION_RESPONSES[unsupported_action],
+            )
+
+        if intent_classifier.is_capability_query(payload.message):
+            return _clarification_response(
+                intent=intent,
+                answer=_CAPABILITY_GUIDANCE_ANSWER,
+            )
 
         if intent is AssistantIntent.KNOWLEDGE_QUERY:
             result = await rag_service.answer_turn(
@@ -934,7 +1650,8 @@ async def assistant_turn(
             intent=AssistantIntent.UNKNOWN,
             answer=(
                 "Could you please clarify what you are looking for? "
-                "I can help search our active rental catalogue or answer questions about rental, deposit, and delivery policies."
+                "I can help search our active rental catalogue, answer general LEASYT policy questions, "
+                "or check your authenticated order, payment, refund, and request status."
             ),
         )
     except HTTPException:
