@@ -1,3 +1,5 @@
+import json
+
 from functools import lru_cache
 from typing import Annotated
 
@@ -63,7 +65,18 @@ class Settings(BaseSettings):
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
+            value = value.strip()
+
+            if value.startswith("["):
+                parsed = json.loads(value)
+                if not isinstance(parsed, list) or not all(
+                    isinstance(origin, str) for origin in parsed
+                ):
+                    raise ValueError("CORS_ORIGINS must be a list of strings")
+                return [origin.strip() for origin in parsed if origin.strip()]
+
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+
         return value
 
     @property

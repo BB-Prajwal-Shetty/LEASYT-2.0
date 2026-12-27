@@ -15,13 +15,13 @@ class Warehouse(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "warehouses"
     __table_args__ = (
-        CheckConstraint("name <> ''", name="ck_warehouses_name_not_empty"),
-        CheckConstraint("code <> ''", name="ck_warehouses_code_not_empty"),
-        CheckConstraint("address <> ''", name="ck_warehouses_address_not_empty"),
-        CheckConstraint("locality <> ''", name="ck_warehouses_locality_not_empty"),
-        CheckConstraint("city <> ''", name="ck_warehouses_city_not_empty"),
-        CheckConstraint("state <> ''", name="ck_warehouses_state_not_empty"),
-        CheckConstraint("postal_code <> ''", name="ck_warehouses_postal_code_not_empty"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_warehouses_name_not_empty"),
+        CheckConstraint("length(trim(code)) > 0", name="ck_warehouses_code_not_empty"),
+        CheckConstraint("length(trim(address)) > 0", name="ck_warehouses_address_not_empty"),
+        CheckConstraint("length(trim(locality)) > 0", name="ck_warehouses_locality_not_empty"),
+        CheckConstraint("length(trim(city)) > 0", name="ck_warehouses_city_not_empty"),
+        CheckConstraint("length(trim(state)) > 0", name="ck_warehouses_state_not_empty"),
+        CheckConstraint("length(trim(postal_code)) > 0", name="ck_warehouses_postal_code_not_empty"),
     )
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
