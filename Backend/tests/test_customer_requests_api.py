@@ -861,6 +861,23 @@ def test_admin_can_approve_cancellation(
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
     assert updated_order.status == OrderStatus.CANCELLED
+    history = db_session.scalars(
+        select(OrderStatusHistory)
+        .where(OrderStatusHistory.order_id == order.id)
+        .order_by(OrderStatusHistory.created_at.asc(), OrderStatusHistory.id.asc())
+    ).all()
+
+    assert len(history) == 3
+
+    admin_history = [
+        item for item in history
+        if item.new_status == OrderStatus.CANCELLED
+    ]
+
+    assert len(admin_history) == 1
+    assert admin_history[0].previous_status == OrderStatus.CANCELLATION_REQUESTED
+    assert admin_history[0].changed_by_admin_id is not None
+    assert "approved" in admin_history[0].note.lower()
 
 
 def test_admin_rejection_restores_original_order_status(
@@ -908,6 +925,28 @@ def test_admin_rejection_restores_original_order_status(
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
     assert updated_order.status == OrderStatus.CONFIRMED
+    history = db_session.scalars(
+        select(OrderStatusHistory).where(
+            OrderStatusHistory.order_id == order.id
+        )
+    ).all()
+
+    admin_history = [
+        item for item in history
+        if item.new_status == OrderStatus.CONFIRMED
+        and item.changed_by_admin_id is not None
+    ]
+
+    assert len(admin_history) == 1
+    assert admin_history[0].previous_status == OrderStatus.CANCELLATION_REQUESTED
+    assert "rejected" in admin_history[0].note.lower()
+
+    db_session.expire_all()
+    customer_request = db_session.get(CustomerRequest, request_id)
+
+    assert customer_request is not None
+    assert customer_request.admin_response == "The order is already being prepared."
+    assert customer_request.reviewed_by_admin_id == admin_history[0].changed_by_admin_id
 
 
 def test_admin_can_approve_return(
@@ -955,6 +994,21 @@ def test_admin_can_approve_return(
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
     assert updated_order.status == OrderStatus.RETURNED
+    history = db_session.scalars(
+        select(OrderStatusHistory).where(
+            OrderStatusHistory.order_id == order.id
+        )
+    ).all()
+
+    admin_history = [
+        item for item in history
+        if item.new_status == OrderStatus.RETURNED
+        and item.changed_by_admin_id is not None
+    ]
+
+    assert len(admin_history) == 1
+    assert admin_history[0].previous_status == OrderStatus.RETURN_REQUESTED
+    assert "approved" in admin_history[0].note.lower()
 
 
 def test_admin_rejection_restores_delivered_status_after_return_request(
@@ -1001,6 +1055,27 @@ def test_admin_rejection_restores_delivered_status_after_return_request(
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
     assert updated_order.status == OrderStatus.DELIVERED
+    history = db_session.scalars(
+        select(OrderStatusHistory).where(
+            OrderStatusHistory.order_id == order.id
+        )
+    ).all()
+
+    admin_history = [
+        item for item in history
+        if item.new_status == OrderStatus.DELIVERED
+        and item.changed_by_admin_id is not None
+    ]
+
+    assert len(admin_history) == 1
+    assert admin_history[0].previous_status == OrderStatus.RETURN_REQUESTED
+    assert "rejected" in admin_history[0].note.lower()
+
+    db_session.expire_all()
+    customer_request = db_session.get(CustomerRequest, request_id)
+
+    assert customer_request is not None
+    assert customer_request.reviewed_by_admin_id == admin_history[0].changed_by_admin_id
 
 
 def test_admin_approval_extends_all_order_items_without_changing_price(
@@ -1131,6 +1206,15 @@ def test_admin_can_approve_extension_after_rental_period_expires_during_review(
     assert updated_item is not None
     assert updated_item.rental_duration_days == 12
     assert updated_item.rental_end_date == expired_end_date + timedelta(days=2)
+
+    db_session.expire_all()
+    customer_request = db_session.get(CustomerRequest, request_id)
+
+    assert customer_request is not None
+    assert customer_request.status == CustomerRequestStatus.APPROVED
+    assert customer_request.admin_response == "Extension approved after review."
+    assert customer_request.reviewed_by_admin_id is not None
+    assert customer_request.reviewed_at is not None
 
 def test_admin_cannot_review_same_request_twice(
     client: TestClient,
