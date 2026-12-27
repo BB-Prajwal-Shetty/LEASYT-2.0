@@ -43,6 +43,19 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30, gt=0)
 
+    # Initial database seeding configuration
+    INITIAL_ADMIN_FULL_NAME: str | None = None
+    INITIAL_ADMIN_EMAIL: str | None = None
+    INITIAL_ADMIN_PASSWORD: str | None = None
+
+    INITIAL_WAREHOUSE_NAME: str | None = None
+    INITIAL_WAREHOUSE_CODE: str | None = None
+    INITIAL_WAREHOUSE_ADDRESS: str | None = None
+    INITIAL_WAREHOUSE_LOCALITY: str | None = None
+    INITIAL_WAREHOUSE_CITY: str | None = None
+    INITIAL_WAREHOUSE_STATE: str | None = None
+    INITIAL_WAREHOUSE_POSTAL_CODE: str | None = None
+
     # Phase 6 Batch 1: Local AI & RAG configuration (single cached source of truth)
     ai: AISettings = Field(default_factory=get_ai_settings)
 
