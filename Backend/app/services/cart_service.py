@@ -28,7 +28,10 @@ def _validate_start_date(rental_start_date: date) -> None:
 def _load_cart_for_user(db: Session, user_id: str) -> Cart | None:
     return db.scalar(
         select(Cart)
-        .where(Cart.user_id == user_id)
+        .where(
+            Cart.user_id == user_id,
+            Cart.status == CartStatus.ACTIVE,
+        )
         .options(
             selectinload(Cart.items)
             .selectinload(CartItem.product)

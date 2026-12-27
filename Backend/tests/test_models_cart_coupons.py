@@ -79,7 +79,7 @@ def test_cart_and_coupon_tables_registered(db_session: Session) -> None:
     assert {"carts", "cart_items", "coupons"}.issubset(table_names)
 
 
-def test_cart_creation_and_one_cart_per_customer(db_session: Session) -> None:
+def test_cart_creation_and_one_active_cart_per_customer(db_session: Session) -> None:
     user = _create_user(db_session)
 
     cart = Cart(user_id=user.id)

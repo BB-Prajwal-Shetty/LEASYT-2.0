@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     Date,
     Enum as SAEnum,
     ForeignKey,
@@ -30,7 +31,7 @@ class CartStatus(str, Enum):
 
 
 class Cart(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Shopping cart model (one cart per customer)."""
+    """Shopping cart model (at most one active cart per customer)."""
 
     __tablename__ = "carts"
     __table_args__ = (
@@ -38,13 +39,17 @@ class Cart(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "status IN ('active', 'converted')",
             name="ck_carts_status_valid",
         ),
+        UniqueConstraint(
+            "active_user_id",
+            name="uq_carts_active_user_id",
+        ),
     )
 
     user_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
+        index=True,
     )
     status: Mapped[CartStatus] = mapped_column(
         SAEnum(
@@ -57,6 +62,12 @@ class Cart(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default=text("'active'"),
         nullable=False,
         index=True,
+    )
+    # Database-generated column; never assign in application code.
+    active_user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        Computed("CASE WHEN status = 'active' THEN user_id ELSE NULL END"),
+        nullable=True,
     )
 
     user: Mapped["User"] = relationship("User")

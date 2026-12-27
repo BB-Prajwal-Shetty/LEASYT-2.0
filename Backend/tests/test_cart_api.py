@@ -686,11 +686,14 @@ def test_add_cart_item_missing_or_inactive_product_or_category_returns_404(
     assert db_session.scalar(select(CartItem)) is None
 
 
-def test_add_cart_item_to_converted_cart_returns_409(
+def test_cart_lifecycle_creates_new_active_carts_and_preserves_converted_carts(
     client: TestClient, db_session: Session
 ) -> None:
-    email = "add.converted@leasyt.example"
+    email = "cart.lifecycle@leasyt.example"
     headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
     category = _create_category(db_session)
     product = _create_product(
         db_session,
@@ -699,25 +702,119 @@ def test_add_cart_item_to_converted_cart_returns_409(
         slug="gopro-12",
         sku="SKU-GP-12",
     )
+    item_payload = {
+        "product_id": product.id,
+        "rental_start_date": _future_date(2),
+        "rental_duration_days": 2,
+        "quantity": 1,
+    }
 
-    assert client.get("/api/v1/cart", headers=headers).status_code == 200
-    cart = db_session.scalar(select(Cart))
-    assert cart is not None
-    cart.status = CartStatus.CONVERTED
-    db_session.commit()
-
-    resp = client.post(
+    first_add_resp = client.post(
         "/api/v1/cart/items",
-        json={
-            "product_id": product.id,
-            "rental_start_date": _future_date(2),
-            "rental_duration_days": 2,
-            "quantity": 1,
-        },
+        json=item_payload,
         headers=headers,
     )
-    assert resp.status_code == 409
-    assert db_session.scalar(select(CartItem)) is None
+    assert first_add_resp.status_code == 200
+    first_cart_data = first_add_resp.json()
+    assert first_cart_data["status"] == CartStatus.ACTIVE.value
+    assert len(first_cart_data["items"]) == 1
+    first_cart_id = first_cart_data["id"]
+    first_item_id = first_cart_data["items"][0]["id"]
+
+    first_cart = db_session.scalar(
+        select(Cart).where(Cart.id == first_cart_id, Cart.user_id == user.id)
+    )
+    assert first_cart is not None
+    first_cart.status = CartStatus.CONVERTED
+    db_session.commit()
+
+    second_get_resp = client.get("/api/v1/cart", headers=headers)
+    assert second_get_resp.status_code == 200
+    second_get_data = second_get_resp.json()
+    second_cart_id = second_get_data["id"]
+    assert second_cart_id != first_cart_id
+    assert second_get_data["status"] == CartStatus.ACTIVE.value
+    assert second_get_data["items"] == []
+
+    second_add_resp = client.post(
+        "/api/v1/cart/items",
+        json=item_payload,
+        headers=headers,
+    )
+    assert second_add_resp.status_code == 200
+    second_add_data = second_add_resp.json()
+    assert second_add_data["id"] == second_cart_id
+    assert second_add_data["id"] != first_cart_id
+    assert second_add_data["status"] == CartStatus.ACTIVE.value
+    assert len(second_add_data["items"]) == 1
+    second_item_id = second_add_data["items"][0]["id"]
+    assert second_item_id != first_item_id
+
+    second_cart = db_session.scalar(
+        select(Cart).where(Cart.id == second_cart_id, Cart.user_id == user.id)
+    )
+    assert second_cart is not None
+    second_cart.status = CartStatus.CONVERTED
+    db_session.commit()
+
+    third_get_resp = client.get("/api/v1/cart", headers=headers)
+    assert third_get_resp.status_code == 200
+    third_get_data = third_get_resp.json()
+    third_cart_id = third_get_data["id"]
+    assert third_cart_id not in {first_cart_id, second_cart_id}
+    assert third_get_data["status"] == CartStatus.ACTIVE.value
+    assert third_get_data["items"] == []
+
+    db_session.expire_all()
+    customer_carts = db_session.scalars(
+        select(Cart).where(Cart.user_id == user.id)
+    ).all()
+    assert len(customer_carts) == 3
+
+    carts_by_id = {cart.id: cart for cart in customer_carts}
+    assert set(carts_by_id.keys()) == {first_cart_id, second_cart_id, third_cart_id}
+    assert carts_by_id[first_cart_id].status == CartStatus.CONVERTED
+    assert carts_by_id[second_cart_id].status == CartStatus.CONVERTED
+    assert carts_by_id[third_cart_id].status == CartStatus.ACTIVE
+
+    persisted_first_item = db_session.scalar(
+        select(CartItem).where(CartItem.id == first_item_id)
+    )
+    persisted_second_item = db_session.scalar(
+        select(CartItem).where(CartItem.id == second_item_id)
+    )
+    assert persisted_first_item is not None
+    assert persisted_first_item.cart_id == first_cart_id
+    assert persisted_second_item is not None
+    assert persisted_second_item.cart_id == second_cart_id
+
+def test_database_rejects_multiple_active_carts_for_same_customer(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "duplicate.active@leasyt.example"
+    _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    first_cart = Cart(user_id=user.id, status=CartStatus.ACTIVE)
+    db_session.add(first_cart)
+    db_session.commit()
+    first_cart_id = first_cart.id
+
+    second_cart = Cart(user_id=user.id, status=CartStatus.ACTIVE)
+    db_session.add(second_cart)
+    with pytest.raises(IntegrityError):
+        db_session.commit()
+
+    db_session.rollback()
+    db_session.expire_all()
+
+    customer_carts = db_session.scalars(
+        select(Cart).where(Cart.user_id == user.id)
+    ).all()
+    assert len(customer_carts) == 1
+    assert customer_carts[0].id == first_cart_id
+    assert customer_carts[0].status == CartStatus.ACTIVE
 
 
 def test_update_cart_item_fields_and_totals(
