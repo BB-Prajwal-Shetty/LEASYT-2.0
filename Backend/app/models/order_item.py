@@ -11,6 +11,7 @@ from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 if TYPE_CHECKING:
     from app.models.order import Order
     from app.models.product import Product
+    from app.models.inventory_reservation import InventoryReservation
 
 
 class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -89,3 +90,9 @@ class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     order: Mapped["Order"] = relationship("Order", back_populates="items")
     product: Mapped["Product | None"] = relationship("Product")
+
+    reservation: Mapped["InventoryReservation | None"] = relationship(
+        "InventoryReservation",
+        back_populates="order_item",
+        uselist=False,
+    )

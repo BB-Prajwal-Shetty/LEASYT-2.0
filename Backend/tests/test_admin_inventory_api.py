@@ -1,3 +1,21 @@
+from datetime import date, timedelta
+
+from app.models import Order, OrderItem
+from app.models.inventory_reservation import (
+    InventoryReservation,
+    ReservationStatus,
+)
+
+from datetime import date, timedelta
+
+from app.models.order import Order, PaymentMethod
+from app.models.order_item import OrderItem
+from app.models.user import User
+from app.models.inventory_reservation import (
+    InventoryReservation,
+    ReservationStatus,
+)
+
 from collections.abc import Generator
 from decimal import Decimal
 from types import SimpleNamespace
@@ -1485,6 +1503,276 @@ def test_update_inventory_below_reserved_quantity_returns_409(
     assert unchanged.total_quantity == 8
     assert unchanged.reserved_quantity == 5
 
+def test_update_inventory_below_legacy_and_future_reservations_returns_409(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.future.reservation@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX3",
+        slug="sony-fx3",
+        sku="CAM-SONY-FX3",
+    )
+    warehouse = _create_warehouse(
+        db_session, name="Surat Hub", code="SUR-01"
+    )
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+
+    user = User(
+        full_name="Reservation Test User",
+        email="reservation.test@leasyt.example",
+        password_hash="test-only-password-hash",
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    rental_start = date.today() + timedelta(days=5)
+    rental_end = rental_start + timedelta(days=2)
+
+    order = Order(
+        order_reference="TEST-RESERVATION-001",
+        user_id=user.id,
+        payment_method=PaymentMethod.UPI,
+    )
+    db_session.add(order)
+    db_session.flush()
+
+    order_item = OrderItem(
+        order_id=order.id,
+        product_id=product.id,
+        product_name_snapshot="Sony FX3",
+        product_sku_snapshot="CAM-SONY-FX3",
+        category_name_snapshot=category.name,
+        daily_rental_price_snapshot=Decimal("100.00"),
+        rental_start_date=rental_start,
+        rental_duration_days=3,
+        rental_end_date=rental_end,
+        quantity=3,
+    )
+    db_session.add(order_item)
+    db_session.flush()
+
+    reservation = InventoryReservation(
+        inventory_id=inventory.id,
+        order_item_id=order_item.id,
+        quantity=3,
+        rental_start_date=rental_start,
+        rental_end_date=rental_end,
+        status=ReservationStatus.ACTIVE,
+    )
+    db_session.add(reservation)
+    db_session.commit()
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 4},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+    db_session.expire_all()
+    unchanged = db_session.get(Inventory, inventory.id)
+
+    assert unchanged is not None
+    assert unchanged.total_quantity == 10
+    assert unchanged.reserved_quantity == 2
+
+
+def test_update_inventory_allows_exact_legacy_and_future_reservation_minimum(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.exact.minimum@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX3 Boundary",
+        slug="sony-fx3-boundary",
+        sku="CAM-SONY-FX3-B",
+    )
+    warehouse = _create_warehouse(
+        db_session, name="Surat Boundary Hub", code="SUR-02"
+    )
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+
+    user = User(
+        full_name="Boundary Test User",
+        email="boundary.test@leasyt.example",
+        password_hash="test-only-password-hash",
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    rental_start = date.today() + timedelta(days=5)
+    rental_end = rental_start + timedelta(days=2)
+
+    order = Order(
+        order_reference="TEST-RESERVATION-002",
+        user_id=user.id,
+        payment_method=PaymentMethod.UPI,
+    )
+    db_session.add(order)
+    db_session.flush()
+
+    order_item = OrderItem(
+        order_id=order.id,
+        product_id=product.id,
+        product_name_snapshot="Sony FX3 Boundary",
+        product_sku_snapshot="CAM-SONY-FX3-B",
+        category_name_snapshot=category.name,
+        daily_rental_price_snapshot=Decimal("100.00"),
+        rental_start_date=rental_start,
+        rental_duration_days=3,
+        rental_end_date=rental_end,
+        quantity=3,
+    )
+    db_session.add(order_item)
+    db_session.flush()
+
+    db_session.add(
+        InventoryReservation(
+            inventory_id=inventory.id,
+            order_item_id=order_item.id,
+            quantity=3,
+            rental_start_date=rental_start,
+            rental_end_date=rental_end,
+            status=ReservationStatus.ACTIVE,
+        )
+    )
+    db_session.commit()
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 5},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total_quantity"] == 5
+    assert response.json()["reserved_quantity"] == 2
+    assert response.json()["available_quantity"] == 3
+
+    db_session.expire_all()
+    updated = db_session.get(Inventory, inventory.id)
+    assert updated is not None
+    assert updated.total_quantity == 5
+    assert updated.reserved_quantity == 2
+
+def test_update_inventory_allows_exact_legacy_and_future_reservation_minimum(
+    client: TestClient, db_session: Session
+) -> None:
+    headers = _auth_headers_for_role(
+        client,
+        db_session,
+        email="patch.exact.minimum@leasyt.example",
+        role_names=["warehouse_ops"],
+    )
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Sony FX3 Boundary",
+        slug="sony-fx3-boundary",
+        sku="CAM-SONY-FX3-B",
+    )
+    warehouse = _create_warehouse(
+        db_session, name="Surat Boundary Hub", code="SUR-02"
+    )
+    inventory = _create_inventory(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+
+    user = User(
+        full_name="Boundary Test User",
+        email="boundary.test@leasyt.example",
+        password_hash="test-only-password-hash",
+    )
+    db_session.add(user)
+    db_session.flush()
+
+    rental_start = date.today() + timedelta(days=5)
+    rental_end = rental_start + timedelta(days=2)
+
+    order = Order(
+        order_reference="TEST-RESERVATION-002",
+        user_id=user.id,
+        payment_method=PaymentMethod.UPI,
+    )
+    db_session.add(order)
+    db_session.flush()
+
+    order_item = OrderItem(
+        order_id=order.id,
+        product_id=product.id,
+        product_name_snapshot="Sony FX3 Boundary",
+        product_sku_snapshot="CAM-SONY-FX3-B",
+        category_name_snapshot=category.name,
+        daily_rental_price_snapshot=Decimal("100.00"),
+        rental_start_date=rental_start,
+        rental_duration_days=3,
+        rental_end_date=rental_end,
+        quantity=3,
+    )
+    db_session.add(order_item)
+    db_session.flush()
+
+    db_session.add(
+        InventoryReservation(
+            inventory_id=inventory.id,
+            order_item_id=order_item.id,
+            quantity=3,
+            rental_start_date=rental_start,
+            rental_end_date=rental_end,
+            status=ReservationStatus.ACTIVE,
+        )
+    )
+    db_session.commit()
+
+    response = client.patch(
+        f"/api/v1/admin/inventory/{inventory.id}",
+        json={"total_quantity": 5},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total_quantity"] == 5
+    assert response.json()["reserved_quantity"] == 2
+    assert response.json()["available_quantity"] == 3
+
+    db_session.expire_all()
+    updated = db_session.get(Inventory, inventory.id)
+    assert updated is not None
+    assert updated.total_quantity == 5
+    assert updated.reserved_quantity == 2
 
 def test_update_inventory_reserved_lte_total_integrity_error_returns_409_and_rolls_back(
     client: TestClient,

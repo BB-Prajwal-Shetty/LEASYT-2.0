@@ -12,6 +12,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from collections.abc import Iterator
+from datetime import timedelta
 from contextlib import contextmanager
 from typing import Any
 
@@ -23,6 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from app.services.reservation_service import create_reservation
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
@@ -53,6 +55,8 @@ from app.models import (
     UserAddress,
     Warehouse,
     WarehouseServiceArea,
+    InventoryReservation,
+    ReservationStatus,
 )
 from app.models.customer_request import (
     CustomerRequest,
@@ -816,6 +820,29 @@ def test_create_order_success_persists_snapshots_payment_history_and_converts_ca
     persisted_items = db_session.scalars(
         select(OrderItem).where(OrderItem.order_id == persisted_order.id)
     ).all()
+    unchanged_inv = db_session.scalar(
+        select(Inventory).where(
+            Inventory.warehouse_id == warehouse.id,
+            Inventory.product_id == product.id,
+        )
+    )
+    assert unchanged_inv is not None
+    reservations = db_session.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.order_item_id.in_(
+                [item.id for item in persisted_items]
+            )
+        )
+    ).all()
+
+    assert len(reservations) == len(persisted_items)
+
+    reservation = reservations[0]
+    assert reservation.status == ReservationStatus.ACTIVE
+    assert reservation.quantity == 2
+    assert reservation.rental_start_date == start_date
+    assert reservation.rental_end_date == expected_end_date
+    assert reservation.inventory_id == unchanged_inv.id
     assert len(persisted_items) == 1
     assert persisted_items[0].product_name_snapshot == "Sony FX3"
     assert persisted_items[0].product_sku_snapshot == "CAM-SONY-FX3"
@@ -855,12 +882,6 @@ def test_create_order_success_persists_snapshots_payment_history_and_converts_ca
         == 1
     )
 
-    unchanged_inv = db_session.scalar(
-        select(Inventory).where(
-            Inventory.product_id == product.id,
-            Inventory.warehouse_id == warehouse.id,
-        )
-    )
     assert unchanged_inv is not None
     assert unchanged_inv.total_quantity == 10
     assert unchanged_inv.reserved_quantity == 2
@@ -949,6 +970,342 @@ def test_create_order_rejects_insufficient_warehouse_stock(
         f"Insufficient stock available for {product.name}."
     )
     assert db_session.scalars(select(Order)).all() == []
+
+def test_create_order_reserves_cart_item_quantity(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "shared.inventory@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    address = _create_user_address(db_session, user_id=user.id)
+
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+        total_quantity=2,
+    )
+
+    start_date = _future_date(4)
+    cart = _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        rental_start_date=start_date,
+        rental_duration_days=3,
+        quantity=2,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert len(response.json()["items"]) == 1
+
+    order_items = db_session.scalars(
+        select(OrderItem).where(OrderItem.order_id == response.json()["id"])
+    ).all()
+
+    reservations = db_session.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.order_item_id.in_(
+                [item.id for item in order_items]
+            )
+        )
+    ).all()
+
+    assert len(reservations) == 1
+    assert reservations[0].status == ReservationStatus.ACTIVE
+    assert reservations[0].quantity == 2
+
+    inventory = db_session.scalar(
+        select(Inventory).where(
+            Inventory.warehouse_id == warehouse.id,
+            Inventory.product_id == product.id,
+        )
+    )
+    assert inventory is not None
+    assert inventory.total_quantity == 2
+    assert inventory.reserved_quantity == 0
+
+
+def test_create_order_rejects_checkout_when_existing_reservation_uses_stock(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "reservation.conflict@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    address = _create_user_address(db_session, user_id=user.id)
+
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+        total_quantity=1,
+    )
+
+    start_date = _future_date(4)
+    end_date = start_date + timedelta(days=2)
+
+    existing_order = Order(
+        order_reference="TEST-EXISTING-RESERVATION",
+        user_id=user.id,
+        payment_method=DEFAULT_PAYMENT_METHOD,
+    )
+    db_session.add(existing_order)
+    db_session.flush()
+
+    existing_item = OrderItem(
+        order_id=existing_order.id,
+        product_id=product.id,
+        product_name_snapshot=product.name,
+        product_sku_snapshot=product.sku,
+        category_name_snapshot=category.name,
+        daily_rental_price_snapshot=product.daily_rental_price,
+        security_deposit_snapshot=product.security_deposit,
+        rental_start_date=start_date,
+        rental_duration_days=3,
+        rental_end_date=end_date,
+        quantity=1,
+    )
+    db_session.add(existing_item)
+    db_session.flush()
+
+    inventory = db_session.scalar(
+        select(Inventory).where(
+            Inventory.warehouse_id == warehouse.id,
+            Inventory.product_id == product.id,
+        )
+    )
+    assert inventory is not None
+
+    create_reservation(
+        db_session,
+        inventory_id=inventory.id,
+        order_item_id=existing_item.id,
+        quantity=1,
+        rental_start_date=start_date,
+        rental_end_date=end_date,
+    )
+    db_session.commit()
+
+    cart = _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        rental_start_date=start_date,
+        rental_duration_days=3,
+        quantity=1,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+    db_session.refresh(cart)
+    assert cart.status == CartStatus.ACTIVE
+
+    reservations = db_session.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.inventory_id == inventory.id
+        )
+    ).all()
+
+    assert len(reservations) == 1
+    assert reservations[0].status == ReservationStatus.ACTIVE
+    assert reservations[0].order_item_id == existing_item.id
+
+
+def test_create_order_allows_non_overlapping_existing_reservation(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "reservation.nonoverlap@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    address = _create_user_address(db_session, user_id=user.id)
+
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+        total_quantity=1,
+    )
+
+    existing_start = _future_date(4)
+    existing_end = existing_start + timedelta(days=2)
+
+    existing_order = Order(
+        order_reference="TEST-NONOVERLAP-RESERVATION",
+        user_id=user.id,
+        payment_method=DEFAULT_PAYMENT_METHOD,
+    )
+    db_session.add(existing_order)
+    db_session.flush()
+
+    existing_item = OrderItem(
+        order_id=existing_order.id,
+        product_id=product.id,
+        product_name_snapshot=product.name,
+        product_sku_snapshot=product.sku,
+        category_name_snapshot=category.name,
+        daily_rental_price_snapshot=product.daily_rental_price,
+        security_deposit_snapshot=product.security_deposit,
+        rental_start_date=existing_start,
+        rental_duration_days=3,
+        rental_end_date=existing_end,
+        quantity=1,
+    )
+    db_session.add(existing_item)
+    db_session.flush()
+
+    inventory = db_session.scalar(
+        select(Inventory).where(
+            Inventory.warehouse_id == warehouse.id,
+            Inventory.product_id == product.id,
+        )
+    )
+    assert inventory is not None
+
+    create_reservation(
+        db_session,
+        inventory_id=inventory.id,
+        order_item_id=existing_item.id,
+        quantity=1,
+        rental_start_date=existing_start,
+        rental_end_date=existing_end,
+    )
+    db_session.commit()
+
+    cart = _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        rental_start_date=existing_end + timedelta(days=1),
+        rental_duration_days=3,
+        quantity=1,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+
+    db_session.refresh(cart)
+    assert cart.status != CartStatus.ACTIVE
+
+    reservations = db_session.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.inventory_id == inventory.id
+        )
+    ).all()
+
+    assert len(reservations) == 2
+    assert all(r.status == ReservationStatus.ACTIVE for r in reservations)
+    assert sum(r.quantity for r in reservations) == 2
+
+
+def test_create_order_rejects_product_without_inventory_record(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "missing.inventory@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    address = _create_user_address(db_session, user_id=user.id)
+
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[],
+        postal_code=address.postal_code,
+        total_quantity=10,
+    )
+
+    cart = _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        rental_start_date=_future_date(4),
+        rental_duration_days=3,
+        quantity=1,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+    db_session.refresh(cart)
+    assert cart.status == CartStatus.ACTIVE
+
+    inventory = db_session.scalar(
+        select(Inventory).where(
+            Inventory.warehouse_id == warehouse.id,
+            Inventory.product_id == product.id,
+        )
+    )
+    assert inventory is None
+
+    orders = db_session.scalars(
+        select(Order).where(Order.user_id == user.id)
+    ).all()
+    assert len(orders) == 0
+
+    reservations = db_session.scalars(
+        select(InventoryReservation)
+    ).all()
+    assert len(reservations) == 0
 
 def test_create_order_zero_total_skips_payment_creation(
     client: TestClient, db_session: Session
@@ -1247,6 +1604,7 @@ def test_create_order_rolls_back_atomically_on_database_failure(
     db_session.expire_all()
     assert db_session.scalars(select(Order)).all() == []
     assert db_session.scalars(select(OrderItem)).all() == []
+    assert db_session.scalars(select(InventoryReservation)).all() == []
     assert db_session.scalars(select(OrderAddress)).all() == []
     assert db_session.scalars(select(OrderStatusHistory)).all() == []
     assert db_session.scalars(select(Payment)).all() == []

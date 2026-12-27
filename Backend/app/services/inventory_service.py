@@ -1,9 +1,15 @@
+from datetime import date
+
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Inventory, Product, Warehouse
+from app.services.reservation_service import (
+    get_current_rental_date,
+    get_peak_concurrent_reserved_quantity,
+)
 
 
 def _normalize_filter_id(value: str | None) -> str | None:
@@ -195,7 +201,11 @@ def update_inventory_record(
             detail="Total quantity must be non-negative.",
         )
 
-    inventory = db.scalar(select(Inventory).where(Inventory.id == inventory_id))
+    inventory = db.scalar(
+        select(Inventory)
+        .where(Inventory.id == inventory_id)
+        .with_for_update()
+    )
     if inventory is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -203,10 +213,35 @@ def update_inventory_record(
         )
 
     if total_quantity < inventory.reserved_quantity:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Total quantity cannot be less than reserved quantity.",
         )
+
+    if total_quantity < inventory.total_quantity:
+        today = get_current_rental_date()
+        peak_future_reserved = get_peak_concurrent_reserved_quantity(
+            db,
+            inventory_id=inventory.id,
+            rental_start_date=today,
+            rental_end_date=date.max,
+            lock_for_update=True,
+        )
+        minimum_required_quantity = inventory.reserved_quantity + peak_future_reserved
+        if total_quantity < minimum_required_quantity:
+            db.rollback()
+            if peak_future_reserved == 0:
+                detail = "Total quantity cannot be less than reserved quantity."
+            else:
+                detail = (
+                    "Total quantity cannot be reduced below legacy reserved stock "
+                    f"and active future reservations (minimum required: {minimum_required_quantity})."
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=detail,
+            )
 
     inventory.total_quantity = total_quantity
 

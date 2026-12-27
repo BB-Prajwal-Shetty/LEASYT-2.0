@@ -7,6 +7,7 @@ from app.database.base import Base
 from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
+    from app.models.inventory_reservation import InventoryReservation
     from app.models.product import Product
     from app.models.warehouse import Warehouse
 
@@ -66,6 +67,10 @@ class Inventory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     warehouse: Mapped["Warehouse"] = relationship(
         "Warehouse",
         back_populates="inventory_records",
+    )
+    reservations: Mapped[list["InventoryReservation"]] = relationship(
+        "InventoryReservation",
+        back_populates="inventory",
     )
 
     @property

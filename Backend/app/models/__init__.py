@@ -9,6 +9,7 @@ from app.models.customer_request import (
     CustomerRequestType,
 )
 from app.models.inventory import Inventory
+from app.models.inventory_reservation import InventoryReservation, ReservationStatus
 from app.models.order import Order, OrderStatus, PaymentMethod
 from app.models.order_address import OrderAddress
 from app.models.order_item import OrderItem
@@ -40,6 +41,8 @@ __all__ = [
     "Warehouse",
     "WarehouseServiceArea",
     "Inventory",
+    "InventoryReservation",
+    "ReservationStatus",
     "Cart",
     "CartItem",
     "CartStatus",

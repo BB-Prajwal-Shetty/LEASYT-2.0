@@ -1,5 +1,4 @@
-
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -10,12 +9,20 @@ from app.models.customer_request import (
     CustomerRequestStatus,
     CustomerRequestType,
 )
+from app.models.inventory import Inventory
+from app.models.inventory_reservation import InventoryReservation, ReservationStatus
 from app.models.order import Order, OrderStatus
 from app.models.order_item import OrderItem
 from app.models.order_status_history import OrderStatusHistory
 from app.schemas.customer_request import (
     CustomerRequestCreate,
     CustomerRequestReview,
+)
+from app.services.reservation_service import (
+    ReservationError,
+    get_current_rental_date,
+    release_reservation,
+    update_reservation,
 )
 
 
@@ -82,7 +89,7 @@ def _validate_extension(
             detail="Order has no items to extend.",
         )
 
-    today = date.today()
+    today = get_current_rental_date()
 
     for item in order.items:
         if check_rental_period and not (
@@ -101,6 +108,54 @@ def _validate_extension(
                     "rental duration of 30 days for an item."
                 ),
             )
+
+
+def _lock_order_inventories_and_reservations(
+    db: Session,
+    order_item_ids: list[str],
+) -> dict[str, InventoryReservation]:
+    """Lock relevant Inventory rows by ID, then lock matching reservations."""
+    if not order_item_ids:
+        return {}
+
+    inventory_ids = sorted(
+        set(
+            db.scalars(
+                select(InventoryReservation.inventory_id).where(
+                    InventoryReservation.order_item_id.in_(order_item_ids)
+                )
+            ).all()
+        )
+    )
+    if inventory_ids:
+        locked_inventories = db.scalars(
+            select(Inventory)
+            .where(Inventory.id.in_(inventory_ids))
+            .order_by(Inventory.id.asc())
+            .with_for_update()
+        ).all()
+
+        locked_inventory_ids = {
+            inventory.id for inventory in locked_inventories
+        }
+
+        if locked_inventory_ids != set(inventory_ids):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An inventory record associated with this order no longer exists.",
+            )
+
+    locked_reservations = db.scalars(
+        select(InventoryReservation)
+        .where(InventoryReservation.order_item_id.in_(order_item_ids))
+        .order_by(InventoryReservation.id.asc())
+        .with_for_update()
+    ).all()
+
+    return {
+        reservation.order_item_id: reservation
+        for reservation in locked_reservations
+    }
 
 
 def submit_customer_request(
@@ -352,6 +407,14 @@ def review_customer_request(
                 )
 
             if approved:
+                reservations_by_order_item_id = _lock_order_inventories_and_reservations(
+                    db,
+                    [item.id for item in order.items],
+                )
+                for reservation in reservations_by_order_item_id.values():
+                    if reservation.status == ReservationStatus.ACTIVE:
+                        release_reservation(db, reservation)
+
                 order.status = OrderStatus.CANCELLED
                 new_status = OrderStatus.CANCELLED
                 note = (
@@ -400,9 +463,42 @@ def review_customer_request(
                     check_rental_period=False,
                 )
 
-                for item in order.items:
+                sorted_items = sorted(
+                    order.items,
+                    key=lambda item: (item.rental_start_date, item.id),
+                )
+                reservations_by_order_item_id = _lock_order_inventories_and_reservations(
+                    db,
+                    [item.id for item in sorted_items],
+                )
+
+                for item in sorted_items:
+                    reservation = reservations_by_order_item_id.get(item.id)
+                    if (
+                        reservation is None
+                        or reservation.status != ReservationStatus.ACTIVE
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="Order item does not have an active inventory reservation.",
+                        )
+
+                    new_end_date = item.rental_end_date + timedelta(days=extension_days)
+                    try:
+                        update_reservation(
+                            db,
+                            reservation,
+                            rental_end_date=new_end_date,
+                            lock_for_update=True,
+                        )
+                    except ReservationError as exc:
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail=str(exc),
+                        ) from exc
+
                     item.rental_duration_days += extension_days
-                    item.rental_end_date += timedelta(days=extension_days)
+                    item.rental_end_date = new_end_date
 
         if customer_request.request_type in (
             CustomerRequestType.CANCELLATION,

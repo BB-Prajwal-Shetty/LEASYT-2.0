@@ -22,7 +22,15 @@ from app.models import (
     OrderStatus,
     OrderStatusHistory,
     PaymentMethod,
+    Category,
+    Product,
+    Warehouse,
+    Inventory,
     User,
+)
+from app.models.inventory_reservation import (
+    InventoryReservation,
+    ReservationStatus,
 )
 from app.models.admin import AdminRole, AdminUser
 from app.models.customer_request import (
@@ -279,6 +287,65 @@ def _create_order(
 
     return order
 
+def _attach_active_reservation(
+    db: Session,
+    order: Order,
+) -> InventoryReservation:
+    item = db.scalar(
+        select(OrderItem).where(OrderItem.order_id == order.id)
+    )
+    assert item is not None
+
+    category = Category(name="Reservation Cameras", slug="reservation-cameras")
+    db.add(category)
+    db.flush()
+
+    product = Product(
+        category_id=category.id,
+        name="Reservation Camera",
+        slug="reservation-camera",
+        sku="CAM-RESERVATION-001",
+        daily_rental_price=Decimal("50.00"),
+    )
+    db.add(product)
+    db.flush()
+
+    warehouse = Warehouse(
+        name="Reservation Warehouse",
+        code="RES-BLR-001",
+        address="12 Industrial Layout",
+        locality="Koramangala",
+        city="Bengaluru",
+        state="Karnataka",
+        postal_code="560034",
+    )
+    db.add(warehouse)
+    db.flush()
+
+    inventory = Inventory(
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+        total_quantity=10,
+        reserved_quantity=0,
+    )
+    db.add(inventory)
+    db.flush()
+
+    item.product_id = product.id
+
+    reservation = InventoryReservation(
+        inventory_id=inventory.id,
+        order_item_id=item.id,
+        quantity=item.quantity,
+        rental_start_date=item.rental_start_date,
+        rental_end_date=item.rental_end_date,
+        status=ReservationStatus.ACTIVE,
+    )
+    db.add(reservation)
+    db.commit()
+    db.refresh(reservation)
+
+    return reservation
 
 def _get_customer(
     db: Session,
@@ -318,6 +385,7 @@ def test_submit_cancellation_request_updates_order_status(
         user_id=customer.id,
         status_value=OrderStatus.PENDING,
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     response = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -336,6 +404,10 @@ def test_submit_cancellation_request_updates_order_status(
     assert payload["order_id"] == order.id
 
     db_session.expire_all()
+
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
 
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
@@ -455,6 +527,7 @@ def test_submit_return_request_updates_order_status(
         user_id=customer.id,
         status_value=OrderStatus.DELIVERED,
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     response = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -469,6 +542,9 @@ def test_submit_return_request_updates_order_status(
     assert response.json()["status"] == "pending"
 
     db_session.expire_all()
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
     updated_order = db_session.get(Order, order.id)
 
     assert updated_order is not None
@@ -829,6 +905,7 @@ def test_admin_can_approve_cancellation(
         db_session,
         user_id=customer.id,
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     submission = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -857,6 +934,12 @@ def test_admin_can_approve_cancellation(
     assert response.json()["status"] == "approved"
 
     db_session.expire_all()
+    updated_reservation = db_session.get(
+        InventoryReservation,
+        reservation.id,
+    )
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.RELEASED
 
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
@@ -893,6 +976,7 @@ def test_admin_rejection_restores_original_order_status(
         user_id=customer.id,
         status_value=OrderStatus.CONFIRMED,
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     submission = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -942,6 +1026,9 @@ def test_admin_rejection_restores_original_order_status(
     assert "rejected" in admin_history[0].note.lower()
 
     db_session.expire_all()
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
     customer_request = db_session.get(CustomerRequest, request_id)
 
     assert customer_request is not None
@@ -962,6 +1049,7 @@ def test_admin_can_approve_return(
         user_id=customer.id,
         status_value=OrderStatus.DELIVERED,
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     submission = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -990,6 +1078,9 @@ def test_admin_can_approve_return(
     assert response.json()["status"] == "approved"
 
     db_session.expire_all()
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
 
     updated_order = db_session.get(Order, order.id)
     assert updated_order is not None
@@ -1097,6 +1188,7 @@ def test_admin_approval_extends_all_order_items_without_changing_price(
         rental_start=start,
         rental_end=start + timedelta(days=9),
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     original_subtotal = order.rental_subtotal
 
@@ -1142,6 +1234,18 @@ def test_admin_approval_extends_all_order_items_without_changing_price(
     assert items[0].rental_duration_days == 12
     assert items[0].rental_end_date == start + timedelta(days=11)
 
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
+    assert updated_reservation.rental_end_date == start + timedelta(days=11)
+
+    reservations = db_session.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.order_item_id == items[0].id
+        )
+    ).all()
+    assert len(reservations) == 1
+
 def test_admin_can_approve_extension_after_rental_period_expires_during_review(
     client: TestClient,
     db_session: Session,
@@ -1161,6 +1265,7 @@ def test_admin_can_approve_extension_after_rental_period_expires_during_review(
         rental_start=start,
         rental_end=start + timedelta(days=9),
     )
+    reservation = _attach_active_reservation(db_session, order)
 
     submission = client.post(
         f"/api/v1/orders/{order.id}/requests",
@@ -1206,6 +1311,11 @@ def test_admin_can_approve_extension_after_rental_period_expires_during_review(
     assert updated_item is not None
     assert updated_item.rental_duration_days == 12
     assert updated_item.rental_end_date == expired_end_date + timedelta(days=2)
+
+    updated_reservation = db_session.get(InventoryReservation, reservation.id)
+    assert updated_reservation is not None
+    assert updated_reservation.status == ReservationStatus.ACTIVE
+    assert updated_reservation.rental_end_date == updated_item.rental_end_date
 
     db_session.expire_all()
     customer_request = db_session.get(CustomerRequest, request_id)

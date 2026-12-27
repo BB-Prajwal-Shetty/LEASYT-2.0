@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import secrets
 
@@ -13,6 +13,7 @@ from app.models import (
     Coupon,
     DeliverySettings,
     DiscountType,
+    Inventory,
     Order,
     OrderAddress,
     OrderItem,
@@ -25,10 +26,16 @@ from app.models import (
     User,
     UserAddress,
 )
-from app.services.serviceability_service import (
-    get_product_available_quantity,
-    resolve_warehouse_by_postal_code,
+from app.services.reservation_service import (
+    DuplicateReservationError,
+    InsufficientAvailabilityError,
+    ReservationError,
+    ReservationNotFoundError,
+    ReservationValidationError,
+    create_reservation,
+    get_current_rental_date,
 )
+from app.services.serviceability_service import resolve_warehouse_by_postal_code
 from app.schemas.order import (
     OrderAddressResponse,
     OrderCreateRequest,
@@ -255,7 +262,7 @@ def create_order(
         _get_attr(rental_settings, "max_rental_duration_days", "max_rental_days")
     )
 
-    today = date.today()
+    today = get_current_rental_date()
     sorted_cart_items = sorted(
         cart.items,
         key=lambda item: (
@@ -268,7 +275,6 @@ def create_order(
     prepared_lines: list[dict[str, object]] = []
     rental_subtotal = Decimal("0.00")
     security_deposit = Decimal("0.00")
-    requested_quantities: dict[str, int] = {}
 
     for cart_item in sorted_cart_items:
         product = cart_item.product
@@ -294,22 +300,6 @@ def create_order(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Cart item quantity must be between 1 and 10.",
-            )
-
-        requested_quantities[product.id] = (
-            requested_quantities.get(product.id, 0) + cart_item.quantity
-        )
-
-        available_quantity = get_product_available_quantity(
-            db,
-            product_id=product.id,
-            warehouse_id=warehouse.id,
-        )
-
-        if requested_quantities[product.id] > available_quantity:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Insufficient stock available for {product.name}.",
             )
 
         if cart_item.rental_duration_days < 1 or cart_item.rental_duration_days > 30:
@@ -365,60 +355,88 @@ def create_order(
     rental_subtotal = _quantize_money(rental_subtotal)
     security_deposit = _quantize_money(security_deposit)
 
-    coupon: Coupon | None = None
-    discount_amount = Decimal("0.00")
-    if request.coupon_code is not None:
-        coupon, discount_amount = _validate_and_calculate_coupon(
-            db,
-            user_id=user.id,
-            coupon_code=request.coupon_code,
-            rental_subtotal=rental_subtotal,
-        )
-
-    discounted_rental_subtotal = _quantize_money(rental_subtotal - discount_amount)
-    free_delivery_threshold = _quantize_money(
-        Decimal(_get_attr(delivery_settings, "free_delivery_threshold"))
-    )
-    configured_delivery_fee = _quantize_money(
-        Decimal(_get_attr(delivery_settings, "delivery_fee", "standard_delivery_fee"))
-    )
-
-    if (
-        free_delivery_threshold <= Decimal("0.00")
-        or discounted_rental_subtotal >= free_delivery_threshold
-    ):
-        delivery_fee = Decimal("0.00")
-    else:
-        delivery_fee = configured_delivery_fee
-
-    estimated_total = _quantize_money(
-        rental_subtotal - discount_amount + delivery_fee + security_deposit
-    )
-
-    order_reference = _generate_unique_order_reference(db)
-
-    order = Order(
-        order_reference=order_reference,
-        user_id=user.id,
-        status=OrderStatus.PENDING,
-        payment_method=request.payment_method,
-        rental_subtotal=rental_subtotal,
-        discount_amount=discount_amount,
-        delivery_fee=delivery_fee,
-        security_deposit=security_deposit,
-        estimated_total=estimated_total,
-        coupon_id=coupon.id if coupon is not None else None,
-        coupon_code_snapshot=coupon.code if coupon is not None else None,
-    )
-    db.add(order)
+    distinct_product_ids = sorted({line["product"].id for line in prepared_lines})
+    active_product_name = ""
 
     try:
+        locked_inventories = list(
+            db.scalars(
+                select(Inventory)
+                .where(
+                    Inventory.warehouse_id == warehouse.id,
+                    Inventory.product_id.in_(distinct_product_ids),
+                )
+                .order_by(Inventory.id.asc())
+                .with_for_update()
+            ).all()
+        )
+        inventories_by_product_id = {
+            inventory.product_id: inventory for inventory in locked_inventories
+        }
+
+        for line in prepared_lines:
+            product = line["product"]
+            if product.id not in inventories_by_product_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Insufficient stock available for {product.name}.",
+                )
+
+        coupon: Coupon | None = None
+        discount_amount = Decimal("0.00")
+        if request.coupon_code is not None:
+            coupon, discount_amount = _validate_and_calculate_coupon(
+                db,
+                user_id=user.id,
+                coupon_code=request.coupon_code,
+                rental_subtotal=rental_subtotal,
+            )
+
+        discounted_rental_subtotal = _quantize_money(rental_subtotal - discount_amount)
+        free_delivery_threshold = _quantize_money(
+            Decimal(_get_attr(delivery_settings, "free_delivery_threshold"))
+        )
+        configured_delivery_fee = _quantize_money(
+            Decimal(_get_attr(delivery_settings, "delivery_fee", "standard_delivery_fee"))
+        )
+
+        if (
+            free_delivery_threshold <= Decimal("0.00")
+            or discounted_rental_subtotal >= free_delivery_threshold
+        ):
+            delivery_fee = Decimal("0.00")
+        else:
+            delivery_fee = configured_delivery_fee
+
+        estimated_total = _quantize_money(
+            rental_subtotal - discount_amount + delivery_fee + security_deposit
+        )
+
+        order_reference = _generate_unique_order_reference(db)
+
+        order = Order(
+            order_reference=order_reference,
+            user_id=user.id,
+            status=OrderStatus.PENDING,
+            payment_method=request.payment_method,
+            rental_subtotal=rental_subtotal,
+            discount_amount=discount_amount,
+            delivery_fee=delivery_fee,
+            security_deposit=security_deposit,
+            estimated_total=estimated_total,
+            coupon_id=coupon.id if coupon is not None else None,
+            coupon_code_snapshot=coupon.code if coupon is not None else None,
+        )
+        db.add(order)
         db.flush()
 
-        order_items_with_totals: list[tuple[OrderItem, Decimal, Decimal, Decimal]] = []
+        order_items_with_totals: list[
+            tuple[OrderItem, Inventory, Decimal, Decimal, Decimal]
+        ] = []
         for line in prepared_lines:
             product = line["product"]
             category = line["category"]
+            inventory = inventories_by_product_id[product.id]
             order_item = OrderItem(
                 order_id=order.id,
                 product_id=product.id,
@@ -436,10 +454,25 @@ def create_order(
             order_items_with_totals.append(
                 (
                     order_item,
+                    inventory,
                     line["line_rental_subtotal"],
                     line["line_deposit_total"],
                     line["line_estimated_total"],
                 )
+            )
+
+        db.flush()
+
+        for order_item, inventory, _, _, _ in order_items_with_totals:
+            active_product_name = order_item.product_name_snapshot
+            create_reservation(
+                db,
+                inventory_id=inventory.id,
+                order_item_id=order_item.id,
+                quantity=order_item.quantity,
+                rental_start_date=order_item.rental_start_date,
+                rental_end_date=order_item.rental_end_date,
+                lock_for_update=True,
             )
 
         order_address = OrderAddress(
@@ -482,6 +515,41 @@ def create_order(
     except HTTPException:
         db.rollback()
         raise
+    except InsufficientAvailabilityError as exc:
+        db.rollback()
+        detail = (
+            f"Insufficient stock available for {active_product_name}."
+            if active_product_name
+            else "Insufficient stock available for one or more items."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=detail,
+        ) from exc
+    except ReservationValidationError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except ReservationNotFoundError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except DuplicateReservationError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except ReservationError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Unable to reserve inventory for this order.",
+        ) from exc
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -500,7 +568,7 @@ def create_order(
 
     db.refresh(order)
     db.refresh(order_address)
-    for order_item, _, _, _ in order_items_with_totals:
+    for order_item, _, _, _, _ in order_items_with_totals:
         db.refresh(order_item)
     if payment is not None:
         db.refresh(payment)
@@ -522,7 +590,7 @@ def create_order(
             security_deposit_total=line_deposit_total,
             estimated_total=line_estimated_total,
         )
-        for order_item, line_rental_subtotal, line_deposit_total, line_estimated_total in order_items_with_totals
+        for order_item, _, line_rental_subtotal, line_deposit_total, line_estimated_total in order_items_with_totals
     ]
 
     return OrderCreateResponse(
