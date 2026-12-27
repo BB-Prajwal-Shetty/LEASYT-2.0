@@ -351,6 +351,65 @@ def test_invalid_address_payload_is_rejected(
 
     assert response.status_code == 422
 
+@pytest.mark.parametrize(
+    "postal_code",
+    [
+        "56003",
+        "5600345",
+        "ABCDEF",
+        "5600A4",
+    ],
+)
+def test_address_creation_rejects_invalid_postal_code(
+    client: TestClient,
+    postal_code: str,
+) -> None:
+    headers = _login_customer(client)
+
+    response = client.post(
+        "/api/v1/addresses",
+        json=_address_payload(postal_code=postal_code),
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
+
+def test_address_creation_accepts_valid_postal_code(
+    client: TestClient,
+) -> None:
+    headers = _login_customer(client)
+
+    response = client.post(
+        "/api/v1/addresses",
+        json=_address_payload(postal_code="560034"),
+        headers=headers,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["postal_code"] == "560034"
+
+
+def test_address_update_rejects_invalid_postal_code(
+    client: TestClient,
+) -> None:
+    headers = _login_customer(client)
+
+    created = client.post(
+        "/api/v1/addresses",
+        json=_address_payload(),
+        headers=headers,
+    )
+    address_id = created.json()["id"]
+
+    response = client.put(
+        f"/api/v1/addresses/{address_id}",
+        json={"postal_code": "5600A4"},
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+
 
 def test_empty_address_update_is_rejected(
     client: TestClient,

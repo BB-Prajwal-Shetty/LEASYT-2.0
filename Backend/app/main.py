@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.api.v1.admin_customers import router as admin_customers_router
 from app.api.v1.admin_orders import router as admin_orders_router
+from app.api.v1.products import router as products_router
+from app.api.v1.serviceability import router as serviceability_router
 from app.api.v1.admin_products import router as admin_products_router
 from app.api.v1.requests import router as requests_router
 from app.api.v1.admin_settings import router as admin_settings_router
@@ -21,7 +23,6 @@ from app.api.v1.cart import router as cart_router
 from app.api.v1.addresses import router as addresses_router
 from app.api.v1.categories import router as categories_router
 from app.api.v1.orders import router as orders_router
-from app.api.v1.products import router as products_router
 from app.core.config import get_settings
 from app.database.connection import get_db
 
@@ -49,6 +50,8 @@ app.include_router(admin_products_router, prefix="/api/v1")
 app.include_router(requests_router, prefix="/api/v1")
 app.include_router(admin_requests_router, prefix="/api/v1")
 app.include_router(cart_router, prefix="/api/v1")
+app.include_router(products_router, prefix="/api/v1")
+app.include_router(serviceability_router, prefix="/api/v1")
 app.include_router(admin_settings_router, prefix="/api/v1")
 app.include_router(admin_orders_router, prefix="/api/v1")
 app.include_router(admin_dashboard_router, prefix="/api/v1")
@@ -56,7 +59,6 @@ app.include_router(admin_customers_router, prefix="/api/v1")
 app.include_router(addresses_router, prefix="/api/v1")
 app.include_router(categories_router, prefix="/api/v1")
 app.include_router(orders_router, prefix="/api/v1")
-app.include_router(products_router, prefix="/api/v1")
 app.include_router(assistant_router, prefix="/api/v1")
 
 

@@ -24,6 +24,7 @@ from app.models.settings import (
 )
 from app.models.user import User, UserAddress
 from app.models.warehouse import Warehouse
+from app.models.warehouse_service_area import WarehouseServiceArea
 
 __all__ = [
     "Base",
@@ -37,6 +38,7 @@ __all__ = [
     "ProductImage",
     "ProductAttribute",
     "Warehouse",
+    "WarehouseServiceArea",
     "Inventory",
     "Cart",
     "CartItem",

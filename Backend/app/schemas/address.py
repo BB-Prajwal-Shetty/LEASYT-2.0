@@ -51,7 +51,12 @@ class AddressCreateRequest(BaseModel):
     landmark: StrictStr | None = Field(default=None, max_length=150)
     city: StrictStr = Field(..., min_length=1, max_length=100)
     state: StrictStr = Field(..., min_length=1, max_length=100)
-    postal_code: StrictStr = Field(..., min_length=1, max_length=20)
+    postal_code: StrictStr = Field(
+        ...,
+        min_length=6,
+        max_length=6,
+        pattern=r"^[0-9]{6}$",
+    )
     is_default: StrictBool = False
 
     @field_validator(
@@ -85,7 +90,12 @@ class AddressUpdateRequest(BaseModel):
     landmark: StrictStr | None = Field(default=None, max_length=150)
     city: StrictStr | None = Field(default=None, min_length=1, max_length=100)
     state: StrictStr | None = Field(default=None, min_length=1, max_length=100)
-    postal_code: StrictStr | None = Field(default=None, min_length=1, max_length=20)
+    postal_code: StrictStr | None = Field(
+        default=None,
+        min_length=6,
+        max_length=6,
+        pattern=r"^[0-9]{6}$",
+    )
     is_default: StrictBool | None = None
 
     @model_validator(mode="before")

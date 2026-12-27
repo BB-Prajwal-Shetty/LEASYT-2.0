@@ -8,6 +8,7 @@ from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
     from app.models.inventory import Inventory
+    from app.models.warehouse_service_area import WarehouseServiceArea
 
 
 class Warehouse(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -41,6 +42,12 @@ class Warehouse(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     inventory_records: Mapped[list["Inventory"]] = relationship(
         "Inventory",
+        back_populates="warehouse",
+        lazy="selectin",
+    )
+
+    service_areas: Mapped[list["WarehouseServiceArea"]] = relationship(
+        "WarehouseServiceArea",
         back_populates="warehouse",
         lazy="selectin",
     )

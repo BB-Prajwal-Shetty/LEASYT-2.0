@@ -6,7 +6,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
-
 from app.models import (
     Cart,
     CartItem,
@@ -25,6 +24,10 @@ from app.models import (
     RentalSettings,
     User,
     UserAddress,
+)
+from app.services.serviceability_service import (
+    get_product_available_quantity,
+    resolve_warehouse_by_postal_code,
 )
 from app.schemas.order import (
     OrderAddressResponse,
@@ -235,6 +238,15 @@ def create_order(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Rental or delivery settings are not configured.",
         )
+    warehouse = resolve_warehouse_by_postal_code(
+        db,
+        address.postal_code,
+    )
+    if warehouse is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Delivery is not currently available for this postal code.",
+        )
 
     min_rental_days = int(
         _get_attr(rental_settings, "min_rental_duration_days", "min_rental_days")
@@ -256,6 +268,7 @@ def create_order(
     prepared_lines: list[dict[str, object]] = []
     rental_subtotal = Decimal("0.00")
     security_deposit = Decimal("0.00")
+    requested_quantities: dict[str, int] = {}
 
     for cart_item in sorted_cart_items:
         product = cart_item.product
@@ -281,6 +294,22 @@ def create_order(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Cart item quantity must be between 1 and 10.",
+            )
+
+        requested_quantities[product.id] = (
+            requested_quantities.get(product.id, 0) + cart_item.quantity
+        )
+
+        available_quantity = get_product_available_quantity(
+            db,
+            product_id=product.id,
+            warehouse_id=warehouse.id,
+        )
+
+        if requested_quantities[product.id] > available_quantity:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Insufficient stock available for {product.name}.",
             )
 
         if cart_item.rental_duration_days < 1 or cart_item.rental_duration_days > 30:

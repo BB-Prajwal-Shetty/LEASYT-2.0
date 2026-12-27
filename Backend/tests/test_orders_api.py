@@ -1,3 +1,11 @@
+import pytest
+
+from app.models import Inventory, WarehouseServiceArea
+from app.services.serviceability_service import (
+    get_product_available_quantity,
+    resolve_warehouse_by_postal_code,
+)
+
 from collections.abc import Generator
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -11,7 +19,6 @@ from app.api.v1.assistant import get_ai_settings_dep, get_rag_service
 from app.core.assistant_rate_limit import InMemoryRateLimiter, get_rate_limiter
 from app.services.ai.intent_classifier import AssistantIntent
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -45,6 +52,7 @@ from app.models import (
     User,
     UserAddress,
     Warehouse,
+    WarehouseServiceArea,
 )
 from app.models.customer_request import (
     CustomerRequest,
@@ -242,6 +250,47 @@ def _create_user_address(
     db_session.refresh(address)
     return address
 
+def _create_serviceable_inventory(
+    db_session: Session,
+    *,
+    product_ids: list[str],
+    postal_code: str = "560025",
+    total_quantity: int = 10,
+    reserved_quantity: int = 0,
+) -> Warehouse:
+    warehouse = Warehouse(
+        name="Test Main Hub",
+        code="TEST-HUB-01",
+        address="10 Test Industrial Area",
+        locality="Koramangala",
+        city="Bengaluru",
+        state="Karnataka",
+        postal_code=postal_code,
+        is_active=True,
+    )
+    db_session.add(warehouse)
+    db_session.flush()
+
+    service_area = WarehouseServiceArea(
+        warehouse_id=warehouse.id,
+        postal_code=postal_code,
+        is_active=True,
+    )
+    db_session.add(service_area)
+
+    for product_id in product_ids:
+        db_session.add(
+            Inventory(
+                product_id=product_id,
+                warehouse_id=warehouse.id,
+                total_quantity=total_quantity,
+                reserved_quantity=reserved_quantity,
+            )
+        )
+
+    db_session.commit()
+    db_session.refresh(warehouse)
+    return warehouse
 
 def _create_cart_with_item(
     db_session: Session,
@@ -555,6 +604,11 @@ def test_create_order_rejects_past_date_and_duration_bounds(
     category = _create_category(db_session)
     product = _create_product(db_session, category_id=category.id)
     address = _create_user_address(db_session, user_id=user.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+    )
 
     cart = _create_cart_with_item(
         db_session,
@@ -668,26 +722,13 @@ def test_create_order_success_persists_snapshots_payment_history_and_converts_ca
         daily_rental_price=Decimal("200.00"),
         security_deposit=Decimal("500.00"),
     )
-    warehouse = Warehouse(
-        name="Main Hub",
-        code="HUB-01",
-        address="10 Industrial Area",
-        locality="Koramangala",
-        city="Bengaluru",
-        state="Karnataka",
-        postal_code="560034",
-        is_active=True,
-    )
-    db_session.add(warehouse)
-    db_session.flush()
-    inventory = Inventory(
-        product_id=product.id,
-        warehouse_id=warehouse.id,
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code="560038",
         total_quantity=10,
         reserved_quantity=2,
     )
-    db_session.add(inventory)
-    db_session.commit()
 
     address = _create_user_address(
         db_session,
@@ -814,11 +855,100 @@ def test_create_order_success_persists_snapshots_payment_history_and_converts_ca
         == 1
     )
 
-    unchanged_inv = db_session.scalar(select(Inventory).where(Inventory.id == inventory.id))
+    unchanged_inv = db_session.scalar(
+        select(Inventory).where(
+            Inventory.product_id == product.id,
+            Inventory.warehouse_id == warehouse.id,
+        )
+    )
     assert unchanged_inv is not None
     assert unchanged_inv.total_quantity == 10
     assert unchanged_inv.reserved_quantity == 2
 
+def test_create_order_rejects_unserviceable_postal_code(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "unserviceable.order@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    address = _create_user_address(db_session, user_id=user.id)
+
+    _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Delivery is not currently available for this postal code."
+    )
+    assert db_session.scalars(select(Order)).all() == []
+
+def test_create_order_rejects_insufficient_warehouse_stock(
+    client: TestClient, db_session: Session
+) -> None:
+    email = "insufficient.stock@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+
+    _create_rental_settings(db_session)
+    _create_delivery_settings(db_session)
+
+    category = _create_category(db_session)
+    product = _create_product(
+        db_session,
+        category_id=category.id,
+        name="Stock Test Camera",
+    )
+    address = _create_user_address(db_session, user_id=user.id)
+
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+        total_quantity=2,
+        reserved_quantity=1,
+    )
+
+    _create_cart_with_item(
+        db_session,
+        user_id=user.id,
+        product_id=product.id,
+        quantity=2,
+    )
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "address_id": address.id,
+            "payment_method": DEFAULT_PAYMENT_METHOD.value,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"Insufficient stock available for {product.name}."
+    )
+    assert db_session.scalars(select(Order)).all() == []
 
 def test_create_order_zero_total_skips_payment_creation(
     client: TestClient, db_session: Session
@@ -842,6 +972,11 @@ def test_create_order_zero_total_skips_payment_creation(
         security_deposit=Decimal("0.00"),
     )
     address = _create_user_address(db_session, user_id=user.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+    )
     _create_cart_with_item(
         db_session,
         user_id=user.id,
@@ -904,6 +1039,11 @@ def test_create_order_coupon_recalculation_cap_and_delivery_threshold(
     )
     addr_pct = _create_user_address(db_session, user_id=user_pct.id)
     addr_fix = _create_user_address(db_session, user_id=user_fix.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=addr_pct.postal_code,
+    )
 
     _create_cart_with_item(
         db_session,
@@ -986,6 +1126,12 @@ def test_create_order_rejects_invalid_expired_and_min_subtotal_coupons(
         daily_rental_price=Decimal("200.00"),
     )
     address = _create_user_address(db_session, user_id=user.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+    )
+
     cart = _create_cart_with_item(
         db_session,
         user_id=user.id,
@@ -1064,6 +1210,11 @@ def test_create_order_rolls_back_atomically_on_database_failure(
     category = _create_category(db_session)
     product = _create_product(db_session, category_id=category.id)
     address = _create_user_address(db_session, user_id=user.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code=address.postal_code,
+    )
     cart = _create_cart_with_item(db_session, user_id=user.id, product_id=product.id)
 
     original_commit = Session.commit
@@ -1207,6 +1358,12 @@ def _create_persisted_customer_order(
         reserved_quantity=0,
     )
     db_session.add(inventory)
+    service_area = WarehouseServiceArea(
+        warehouse_id=warehouse.id,
+        postal_code=postal_code,
+        is_active=True,
+    )
+    db_session.add(service_area)
     db_session.commit()
 
     address = _create_user_address(
@@ -1456,3 +1613,225 @@ def test_assistant_customer_order_lookup_excludes_sensitive_fields(
     assert street_address not in raw_response
     assert postal_code not in raw_response
     assert phone not in raw_response
+
+def test_resolve_warehouse_by_postal_code_returns_active_warehouse(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code="560025",
+    )
+
+    resolved = resolve_warehouse_by_postal_code(db_session, "560025")
+    assert resolved is not None
+    assert resolved.id == warehouse.id
+
+    resolved_trimmed = resolve_warehouse_by_postal_code(db_session, " 560025 ")
+    assert resolved_trimmed is not None
+    assert resolved_trimmed.id == warehouse.id
+
+
+def test_resolve_warehouse_by_postal_code_returns_none_for_unmapped_pin(
+    db_session: Session,
+) -> None:
+    assert resolve_warehouse_by_postal_code(db_session, "560099") is None
+
+
+def test_resolve_warehouse_by_postal_code_rejects_inactive_service_area(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code="560025",
+    )
+
+    service_area = db_session.scalar(
+        select(WarehouseServiceArea).where(
+            WarehouseServiceArea.postal_code == "560025"
+        )
+    )
+    assert service_area is not None
+    service_area.is_active = False
+    db_session.commit()
+
+    assert resolve_warehouse_by_postal_code(db_session, "560025") is None
+
+
+def test_resolve_warehouse_by_postal_code_rejects_inactive_warehouse(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code="560025",
+    )
+    warehouse.is_active = False
+    db_session.commit()
+
+    assert resolve_warehouse_by_postal_code(db_session, "560025") is None
+
+
+def test_get_product_available_quantity_returns_unreserved_stock(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        total_quantity=10,
+        reserved_quantity=3,
+    )
+
+    available = get_product_available_quantity(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+    )
+    assert available == 7
+
+
+def test_get_product_available_quantity_returns_zero_when_inventory_missing(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+    )
+
+    inventory = db_session.scalar(
+        select(Inventory).where(
+            Inventory.product_id == product.id,
+            Inventory.warehouse_id == warehouse.id,
+        )
+    )
+    assert inventory is not None
+    db_session.delete(inventory)
+    db_session.commit()
+
+    available = get_product_available_quantity(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+    )
+    assert available == 0
+
+
+def test_get_product_available_quantity_returns_zero_for_inactive_product(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+    product.is_active = False
+    db_session.commit()
+
+    available = get_product_available_quantity(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+    )
+    assert available == 0
+
+
+def test_get_product_available_quantity_returns_zero_for_inactive_category(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+    category.is_active = False
+    db_session.commit()
+
+    available = get_product_available_quantity(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+    )
+    assert available == 0
+
+
+def test_get_product_available_quantity_returns_zero_for_inactive_warehouse(
+    db_session: Session,
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    warehouse = _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        total_quantity=10,
+        reserved_quantity=2,
+    )
+    warehouse.is_active = False
+    db_session.commit()
+
+    available = get_product_available_quantity(
+        db_session,
+        product_id=product.id,
+        warehouse_id=warehouse.id,
+    )
+    assert available == 0
+
+
+def test_serviceability_api_returns_true_for_mapped_active_pin(
+    client: TestClient, db_session: Session
+) -> None:
+    category = _create_category(db_session)
+    product = _create_product(db_session, category_id=category.id)
+    _create_serviceable_inventory(
+        db_session,
+        product_ids=[product.id],
+        postal_code="560025",
+    )
+
+    resp = client.get("/api/v1/serviceability/560025")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["postal_code"] == "560025"
+    assert data["serviceable"] is True
+    assert isinstance(data["message"], str)
+    assert data["message"]
+    assert "warehouse_id" not in data
+
+
+def test_serviceability_api_returns_false_for_unmapped_pin(
+    client: TestClient,
+) -> None:
+    resp = client.get("/api/v1/serviceability/560099")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["postal_code"] == "560099"
+    assert data["serviceable"] is False
+    assert isinstance(data["message"], str)
+    assert data["message"]
+
+
+@pytest.mark.parametrize(
+    "invalid_pin",
+    ["5600", "5600012", "56000a", "abcdef", "560-01"],
+)
+def test_serviceability_api_rejects_malformed_postal_codes(
+    client: TestClient, invalid_pin: str
+) -> None:
+    resp = client.get(f"/api/v1/serviceability/{invalid_pin}")
+    assert resp.status_code == 422
