@@ -164,6 +164,34 @@ class CatalogueService:
         product, raw_available = row
         return self._to_catalogue_product(product, max(0, int(raw_available or 0)))
 
+    def get_product_by_id(self, product_id: str) -> CatalogueProduct | None:
+        """Look up a single active product in an active category by its UUID."""
+        normalized_id = product_id.strip() if product_id is not None else ""
+        if not normalized_id:
+            return None
+
+        stmt, _ = self._base_active_product_query()
+        stmt = stmt.where(Product.id == normalized_id)
+        row = self._db.execute(stmt).first()
+        if row is None:
+            return None
+
+        product, raw_available = row
+        return self._to_catalogue_product(product, max(0, int(raw_available or 0)))
+
+    def list_active_products(self) -> list[CatalogueProduct]:
+        """Return all active products in active categories in deterministic order."""
+        stmt, _ = self._base_active_product_query()
+        stmt = stmt.order_by(
+            Product.name.asc(),
+            Product.id.asc(),
+        )
+        rows = self._db.execute(stmt).all()
+        return [
+            self._to_catalogue_product(product, max(0, int(raw_available or 0)))
+            for product, raw_available in rows
+        ]
+
     @staticmethod
     def _availability_subquery():
         """Build a grouped subquery summing net stock across active warehouses."""
