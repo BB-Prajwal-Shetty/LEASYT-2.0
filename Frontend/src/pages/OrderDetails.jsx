@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ClipboardList, CreditCard } from 'lucide-react';
 import Header from '../components/Header';
@@ -60,7 +60,7 @@ function parseMoney(value) {
 }
 
 function formatCurrency(amount) {
-  return `₹${parseMoney(amount).toLocaleString('en-IN')}`;
+  return `â‚¹${parseMoney(amount).toLocaleString('en-IN')}`;
 }
 
 function formatLabel(value, labelMap) {
@@ -73,14 +73,22 @@ function formatLabel(value, labelMap) {
 
 function formatDateTime(dateString) {
   if (!dateString) return '';
-  const date = new Date(dateString);
+
+  const normalizedDateString =
+    /(?:Z|[+-]\d{2}:\d{2})$/i.test(dateString)
+      ? dateString
+      : `${dateString}Z`;
+
+  const date = new Date(normalizedDateString);
   if (Number.isNaN(date.getTime())) return '';
+
   return date.toLocaleString('en-IN', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -244,7 +252,7 @@ function OrderDetails() {
                   <ArrowLeft size={16} aria-hidden="true" />
                   Back to My Orders
                 </Link>
-                <p>Order reference · {order.order_reference}</p>
+                <p>Order reference Â· {order.order_reference}</p>
                 <h1>Order details</h1>
               </header>
 
@@ -312,7 +320,7 @@ function OrderDetails() {
                             marginRight: '6px',
                           }}
                         />
-                        {formatLabel(payment.payment_method, PAYMENT_LABELS)} ·{' '}
+                        {formatLabel(payment.payment_method, PAYMENT_LABELS)} Â·{' '}
                         {formatLabel(payment.status, {})}
                       </strong>
                       <span>
@@ -329,7 +337,7 @@ function OrderDetails() {
 
                   <p className="order-lifecycle-note">
                     <ClipboardList size={15} aria-hidden="true" />
-                    Prototype only — payment selection is stored, but no live
+                    Prototype only â€” payment selection is stored, but no live
                     payment transaction is processed.
                   </p>
                 </section>
