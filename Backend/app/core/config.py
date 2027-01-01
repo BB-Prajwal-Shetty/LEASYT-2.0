@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     # Optional full connection URL override (e.g., for Render or managed MySQL)
     DATABASE_URL: str | None = None
+    DB_SSL_CA: str | None = None
 
     # JWT authentication settings (secret must be provided via environment)
     JWT_SECRET_KEY: str | None = None
@@ -78,6 +79,17 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
 
         return value
+
+    @property
+    def sqlalchemy_connect_args(self) -> dict[str, str | bool]:
+        """Return verified TLS settings for remote MySQL connections."""
+        if not self.DB_SSL_CA:
+            return {}
+        return {
+            "ssl_ca": self.DB_SSL_CA,
+            "ssl_verify_cert": True,
+            "ssl_verify_identity": True,
+        }
 
     @property
     def sqlalchemy_database_url(self) -> str | URL:

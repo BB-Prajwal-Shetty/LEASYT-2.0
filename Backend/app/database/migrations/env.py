@@ -34,6 +34,7 @@ def run_migrations_online() -> None:
     """Run migrations in 'online' mode using an engine from application settings."""
     connectable = create_engine(
         settings.sqlalchemy_database_url,
+        connect_args=settings.sqlalchemy_connect_args,
         poolclass=pool.NullPool,
     )
 

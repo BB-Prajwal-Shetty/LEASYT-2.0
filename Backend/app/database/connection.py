@@ -11,6 +11,7 @@ settings = get_settings()
 # Connections are established lazily, so MySQL need not be running at startup.
 engine = create_engine(
     settings.sqlalchemy_database_url,
+    connect_args=settings.sqlalchemy_connect_args,
     pool_pre_ping=True,
     pool_recycle=3600,
     echo=settings.DEBUG,
