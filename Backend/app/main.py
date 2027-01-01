@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.api.v1.admin_customers import router as admin_customers_router
 from app.api.v1.admin_orders import router as admin_orders_router
+from app.api.v1.admin_notifications import router as admin_notifications_router
 from app.api.v1.products import router as products_router
 from app.api.v1.serviceability import router as serviceability_router
 from app.api.v1.admin_products import router as admin_products_router
@@ -56,6 +57,7 @@ app.include_router(products_router, prefix="/api/v1")
 app.include_router(serviceability_router, prefix="/api/v1")
 app.include_router(admin_settings_router, prefix="/api/v1")
 app.include_router(admin_orders_router, prefix="/api/v1")
+app.include_router(admin_notifications_router, prefix="/api/v1")
 app.include_router(admin_dashboard_router, prefix="/api/v1")
 app.include_router(admin_forecasting_router, prefix="/api/v1")
 app.include_router(admin_pricing_router, prefix="/api/v1")

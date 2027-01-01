@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,9 +12,10 @@ import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
 import ProductCard from '../components/category/ProductCard';
-import { CATEGORY_LIST } from '../data/categoryData';
-import { searchProducts } from '../utils/catalog';
+import { apiRequest } from '../services/api';
 import './SearchResults.css';
+
+const MAX_PAGE_LIMIT = 100;
 
 const SORT_OPTIONS = [
   { value: 'relevance', label: 'Relevance' },
@@ -22,6 +23,18 @@ const SORT_OPTIONS = [
   { value: 'price-desc', label: 'Price: High to Low' },
   { value: 'name-asc', label: 'Name: A to Z' },
 ];
+
+function getDailyPrice(product) {
+  const rawPrice = product?.daily_rental_price;
+  if (typeof rawPrice === 'number') {
+    return Number.isFinite(rawPrice) ? rawPrice : null;
+  }
+  if (typeof rawPrice === 'string' && rawPrice.trim() !== '') {
+    const parsed = Number(rawPrice);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 function SearchResults() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -37,11 +50,16 @@ function SearchResults() {
 }
 
 function SearchResultsPage({ query, searchParams, setSearchParams }) {
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+
   const [queryDraft, setQueryDraft] = useState(query);
-  const categoryParam = searchParams.get('category') || '';
-  const category = CATEGORY_LIST.find((item) => item.slug === categoryParam)
-    ? categoryParam
-    : '';
+  const [matchingProducts, setMatchingProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(hasQuery);
+  const [error, setError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const category = searchParams.get('category') || '';
   const minPrice = searchParams.get('min') || '';
   const maxPrice = searchParams.get('max') || '';
   const minPriceValue = minPrice === '' ? null : Number(minPrice);
@@ -50,6 +68,146 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
   const sortBy = SORT_OPTIONS.some((option) => option.value === sortParam)
     ? sortParam
     : 'relevance';
+
+  useEffect(() => {
+    if (!hasQuery) {
+      setMatchingProducts([]);
+      setIsLoading(false);
+      setError(null);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    async function fetchMatchingProducts() {
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const firstParams = new URLSearchParams({
+          search: trimmedQuery,
+          skip: '0',
+          limit: String(MAX_PAGE_LIMIT),
+        });
+
+        const firstPage = await apiRequest(
+          `/products?${firstParams.toString()}`,
+          { signal: controller.signal }
+        );
+
+        if (!isActive || controller.signal.aborted) {
+          return;
+        }
+
+        const firstItems = Array.isArray(firstPage?.items)
+          ? firstPage.items
+          : [];
+        const total =
+          typeof firstPage?.total === 'number' &&
+          Number.isFinite(firstPage.total)
+            ? Math.max(0, firstPage.total)
+            : firstItems.length;
+
+        let allItems = firstItems;
+
+        if (total > firstItems.length && firstItems.length > 0) {
+          const step =
+  Number.isInteger(firstPage?.limit) && firstPage.limit > 0
+    ? firstPage.limit
+    : MAX_PAGE_LIMIT;
+          const remainingOffsets = [];
+          for (let offset = step; offset < total; offset += step) {
+            remainingOffsets.push(offset);
+          }
+
+          const remainingPages = await Promise.all(
+            remainingOffsets.map((offset) => {
+              const pageParams = new URLSearchParams({
+                search: trimmedQuery,
+                skip: String(offset),
+                limit: String(MAX_PAGE_LIMIT),
+              });
+              return apiRequest(`/products?${pageParams.toString()}`, {
+                signal: controller.signal,
+              });
+            })
+          );
+
+          if (!isActive || controller.signal.aborted) {
+            return;
+          }
+
+          const combined = [...firstItems];
+          remainingPages.forEach((page) => {
+            if (Array.isArray(page?.items)) {
+              combined.push(...page.items);
+            }
+          });
+
+          const seenKeys = new Set();
+          allItems = combined.filter((item) => {
+            const key = item?.id ?? item?.slug;
+            if (!key || seenKeys.has(key)) {
+              return false;
+            }
+            seenKeys.add(key);
+            return true;
+          });
+        }
+
+        setMatchingProducts(allItems);
+      } catch (err) {
+        if (
+          !isActive ||
+          controller.signal.aborted ||
+          err?.name === 'AbortError'
+        ) {
+          return;
+        }
+
+        setMatchingProducts([]);
+        setError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to load search results right now.'
+        );
+      } finally {
+        if (isActive && !controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    fetchMatchingProducts();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [trimmedQuery, hasQuery, retryCount]);
+
+  const availableCategories = useMemo(() => {
+    const categoriesBySlug = new Map();
+    matchingProducts.forEach((product) => {
+      const slug = product?.category?.slug;
+      const name = product?.category?.name;
+      if (
+        typeof slug === 'string' &&
+        slug.trim() &&
+        typeof name === 'string' &&
+        name.trim()
+      ) {
+        if (!categoriesBySlug.has(slug)) {
+          categoriesBySlug.set(slug, { slug: slug.trim(), name: name.trim() });
+        }
+      }
+    });
+
+    return Array.from(categoriesBySlug.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+  }, [matchingProducts]);
 
   const priceError =
     (minPriceValue !== null &&
@@ -79,31 +237,46 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
     setQueryDraft(nextQuery);
   };
 
-  const matchingProducts = useMemo(
-    () => searchProducts(query),
-    [query]
-  );
+  const handleRetry = () => {
+    setRetryCount((count) => count + 1);
+  };
 
   const filteredProducts = useMemo(() => {
     if (priceError) return [];
 
     const results = matchingProducts.filter((product) => {
-      if (category && product.category !== category) return false;
-      if (minPriceValue !== null && product.pricePerDay < minPriceValue) {
+      if (category && product?.category?.slug !== category) {
         return false;
       }
-      if (maxPriceValue !== null && product.pricePerDay > maxPriceValue) {
-        return false;
+
+      const dailyPrice = getDailyPrice(product);
+      if (minPriceValue !== null) {
+        if (dailyPrice === null || dailyPrice < minPriceValue) {
+          return false;
+        }
+      }
+      if (maxPriceValue !== null) {
+        if (dailyPrice === null || dailyPrice > maxPriceValue) {
+          return false;
+        }
       }
       return true;
     });
 
     if (sortBy === 'price-asc') {
-      results.sort((a, b) => a.pricePerDay - b.pricePerDay);
+      results.sort((a, b) => {
+        const priceA = getDailyPrice(a) ?? Number.POSITIVE_INFINITY;
+        const priceB = getDailyPrice(b) ?? Number.POSITIVE_INFINITY;
+        return priceA - priceB;
+      });
     } else if (sortBy === 'price-desc') {
-      results.sort((a, b) => b.pricePerDay - a.pricePerDay);
+      results.sort((a, b) => {
+        const priceA = getDailyPrice(a) ?? Number.NEGATIVE_INFINITY;
+        const priceB = getDailyPrice(b) ?? Number.NEGATIVE_INFINITY;
+        return priceB - priceA;
+      });
     } else if (sortBy === 'name-asc') {
-      results.sort((a, b) => a.name.localeCompare(b.name));
+      results.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
     }
 
     return results;
@@ -116,7 +289,9 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
     sortBy,
   ]);
 
-  const hasQuery = query.trim().length > 0;
+  const activeCategoryName =
+    availableCategories.find((item) => item.slug === category)?.name || category;
+
   const activeFilterCount =
     Number(Boolean(category)) +
     Number(minPrice !== '') +
@@ -133,6 +308,32 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
   const clearFilters = () => {
     updateParams({ category: null, min: null, max: null, sort: null });
   };
+
+  const headerCountText = (() => {
+    if (!hasQuery) {
+      return 'Search product names and descriptions.';
+    }
+    if (isLoading) {
+      return 'Searching products...';
+    }
+    if (error) {
+      return 'Unable to load search results.';
+    }
+    if (
+      matchingProducts.length > 0 &&
+      filteredProducts.length !== matchingProducts.length
+    ) {
+      return `Showing ${filteredProducts.length} of ${matchingProducts.length} matching ${
+        matchingProducts.length === 1 ? 'product' : 'products'
+      }.`;
+    }
+    return `${filteredProducts.length} ${
+      filteredProducts.length === 1 ? 'product' : 'products'
+    } found.`;
+  })();
+
+  const hasFiltersApplied = activeFilterCount > 0 || sortBy !== 'relevance';
+  const hasMatchesBeforeFilters = matchingProducts.length > 0;
 
   return (
     <div className="search-page">
@@ -165,15 +366,11 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               </span>
               <h1 className="search-header__title">
                 {hasQuery
-                  ? `Search results for "${query.trim()}"`
+                  ? `Search results for "${trimmedQuery}"`
                   : 'Search LEASYT rentals'}
               </h1>
               <p className="search-header__count" aria-live="polite">
-                {hasQuery
-                  ? `${filteredProducts.length} demo ${
-                      filteredProducts.length === 1 ? 'product' : 'products'
-                    } found.`
-                  : 'Search sample product names, categories, and catalog details.'}
+                {headerCountText}
               </p>
             </div>
             <Link to="/" className="search-btn search-btn--secondary">
@@ -183,7 +380,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
           </header>
 
           <form className="search-query-form" onSubmit={handleSearchSubmit}>
-            <label htmlFor="search-results-query">Search the demo catalogue</label>
+            <label htmlFor="search-results-query">Search the rental catalogue</label>
             <div className="search-query-form__controls">
               <Search size={18} aria-hidden="true" />
               <input
@@ -191,7 +388,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
                 type="search"
                 value={queryDraft}
                 onChange={(event) => setQueryDraft(event.target.value)}
-                placeholder="Try a product or category"
+                placeholder="Try a product name or keyword"
                 autoComplete="off"
               />
               <button type="submit" className="search-btn search-btn--primary">
@@ -219,7 +416,11 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
                 }
               >
                 <option value="">All categories</option>
-                {CATEGORY_LIST.map((item) => (
+                {category &&
+                  !availableCategories.some(
+                    (item) => item.slug === category
+                  ) && <option value={category}>{category}</option>}
+                {availableCategories.map((item) => (
                   <option key={item.slug} value={item.slug}>
                     {item.name}
                   </option>
@@ -227,7 +428,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               </select>
             </label>
             <label>
-              Min price per day (₹)
+              Min price per day (â‚¹)
               <input
                 type="number"
                 min="0"
@@ -236,7 +437,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               />
             </label>
             <label>
-              Max price per day (₹)
+              Max price per day (â‚¹)
               <input
                 type="number"
                 min="0"
@@ -260,15 +461,15 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
           </section>
 
           <p className="search-sort-note">
-            Popularity and newest sorts need verified activity or date data,
-            which this demo catalog does not provide.
+            Category, price filters, and sorting apply to the matching search
+            results.
           </p>
 
-          {(activeFilterCount > 0 || sortBy !== 'relevance') && (
+          {hasFiltersApplied && (
             <div className="search-active-filters" aria-live="polite">
               {category && (
                 <span className="search-filter-chip">
-                  {CATEGORY_LIST.find((item) => item.slug === category)?.name}
+                  {activeCategoryName}
                   <button
                     type="button"
                     aria-label="Remove category filter"
@@ -280,7 +481,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               )}
               {minPrice !== '' && (
                 <span className="search-filter-chip">
-                  Min ₹{minPrice}
+                  Min â‚¹{minPrice}
                   <button
                     type="button"
                     aria-label="Remove minimum price filter"
@@ -292,7 +493,7 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               )}
               {maxPrice !== '' && (
                 <span className="search-filter-chip">
-                  Max ₹{maxPrice}
+                  Max â‚¹{maxPrice}
                   <button
                     type="button"
                     aria-label="Remove maximum price filter"
@@ -318,7 +519,34 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
             </p>
           )}
 
-          {filteredProducts.length > 0 ? (
+          {hasQuery && isLoading ? (
+            <section className="search-empty" role="status" aria-live="polite">
+              <div className="search-empty__icon" aria-hidden="true">
+                <Search size={30} strokeWidth={1.6} />
+              </div>
+              <h2 className="search-empty__title">Searching catalogue...</h2>
+              <p className="search-empty__description">
+                Looking for products matching &ldquo;{trimmedQuery}&rdquo;.
+              </p>
+            </section>
+          ) : hasQuery && error ? (
+            <section className="search-empty" role="alert">
+              <div className="search-empty__icon" aria-hidden="true">
+                <SearchX size={30} strokeWidth={1.6} />
+              </div>
+              <h2 className="search-empty__title">
+                Unable to load search results
+              </h2>
+              <p className="search-empty__description">{error}</p>
+              <button
+                type="button"
+                className="search-btn search-btn--primary"
+                onClick={handleRetry}
+              >
+                Retry
+              </button>
+            </section>
+          ) : filteredProducts.length > 0 ? (
             <section aria-label="Search results">
               <div className="search-grid">
                 {filteredProducts.map((product) => (
@@ -338,36 +566,51 @@ function SearchResultsPage({ query, searchParams, setSearchParams }) {
               <h2 className="search-empty__title">
                 {priceError
                   ? 'Check your price range'
-                  : hasQuery
-                    ? `No demo products found for "${query.trim()}"`
-                    : 'Start your search'}
+                  : !hasQuery
+                    ? 'Start your search'
+                    : hasMatchesBeforeFilters
+                      ? 'No products match your filters'
+                      : `No products found for "${trimmedQuery}"`}
               </h2>
               <p className="search-empty__description">
                 {priceError ||
-                  (hasQuery
-                    ? 'Try another product name or category, or clear filters to see matching demo listings.'
-                    : 'Search a product name or browse one of the sample categories below.')}
+                  (!hasQuery
+                    ? 'Enter a product name or keyword above to search the rental catalogue.'
+                    : hasMatchesBeforeFilters
+                      ? 'Try adjusting your category or price filters, or clear filters to see all matching products.'
+                      : 'Try another product name or keyword, or clear your search.')}
               </p>
-              <div className="search-empty__categories">
-                {CATEGORY_LIST.map((item) => (
-                  <Link
-                    key={item.slug}
-                    to={`/categories/${item.slug}`}
-                    className="search-category-chip"
-                  >
-                    {item.name}
-                  </Link>
-                ))}
-              </div>
-              {hasQuery && (
-                <button
-                  type="button"
-                  className="search-btn search-btn--primary"
-                  onClick={clearSearch}
-                >
-                  Clear search
-                </button>
+              {availableCategories.length > 0 && (
+                <div className="search-empty__categories">
+                  {availableCategories.map((item) => (
+                    <Link
+                      key={item.slug}
+                      to={`/categories/${item.slug}`}
+                      className="search-category-chip"
+                    >
+                      {item.name}
+                    </Link>
+                  ))}
+                </div>
               )}
+              {hasQuery &&
+                (hasMatchesBeforeFilters && hasFiltersApplied ? (
+                  <button
+                    type="button"
+                    className="search-btn search-btn--primary"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="search-btn search-btn--primary"
+                    onClick={clearSearch}
+                  >
+                    Clear search
+                  </button>
+                ))}
             </section>
           )}
         </div>

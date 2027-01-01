@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CalendarDays,
@@ -15,10 +15,9 @@ import {
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
-import { CATEGORIES, CATEGORY_LIST, PRODUCTS } from '../data/categoryData';
-import ProductCard from '../components/ProductCard';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
 import {
-  addCartItem,
   addRentalDays,
   calculateRentalDuration,
   MAX_RENTAL_QUANTITY,
@@ -27,37 +26,131 @@ import {
 import './ProductDetails.css';
 
 const MAX_RENTAL_DAYS = 30;
+const AUTH_TOKEN_KEY = 'leasyt_access_token';
+
+function readStoredToken() {
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const token = storage.getItem(AUTH_TOKEN_KEY);
+      if (typeof token === 'string' && token.trim()) {
+        return token.trim();
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function parseAmount(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 function formatCurrency(amount) {
+  if (!Number.isFinite(amount)) {
+    return '₹0';
+  }
   return `₹${amount.toLocaleString('en-IN')}`;
 }
 
-function getDeposit(product) {
-  return CATEGORIES[product.category]?.sampleDeposit || 0;
-}
-
 function getProductImages(product) {
-  const additionalImages = Array.isArray(product.images) ? product.images : [];
-  return [...new Set([product.image, ...additionalImages].filter(Boolean))];
+  if (!Array.isArray(product?.images)) {
+    return [];
+  }
+
+  const validImages = product.images
+    .filter(
+      (image) =>
+        image &&
+        typeof image.image_url === 'string' &&
+        image.image_url.trim() !== ''
+    )
+    .map((image) => ({
+      url: image.image_url.trim(),
+      alt:
+        typeof image.alt_text === 'string' && image.alt_text.trim()
+          ? image.alt_text.trim()
+          : product.name,
+      isPrimary: Boolean(image.is_primary),
+      displayOrder:
+        typeof image.display_order === 'number'
+          ? image.display_order
+          : Number.MAX_SAFE_INTEGER,
+    }));
+
+  validImages.sort((a, b) => {
+    if (a.isPrimary !== b.isPrimary) {
+      return a.isPrimary ? -1 : 1;
+    }
+    return a.displayOrder - b.displayOrder;
+  });
+
+  const seenUrls = new Set();
+  return validImages.filter((image) => {
+    if (seenUrls.has(image.url)) {
+      return false;
+    }
+    seenUrls.add(image.url);
+    return true;
+  });
 }
 
 function getProductSpecifications(product) {
-  const specifications = product.specifications || product.attributes;
+  const specifications = product?.attributes ?? product?.specifications;
   if (Array.isArray(specifications)) {
-    return specifications.map((value, index) => [`Detail ${index + 1}`, value]);
+    return specifications
+      .map((entry, index) => {
+        if (entry && typeof entry === 'object') {
+          const label =
+            entry.name ??
+            entry.key ??
+            entry.label ??
+            entry.attribute_name ??
+            `Detail ${index + 1}`;
+          const value =
+            entry.value ?? entry.attribute_value ?? entry.detail ?? '';
+          if (value === null || value === undefined || value === '') {
+            return null;
+          }
+          return [String(label), String(value)];
+        }
+        if (entry === null || entry === undefined || entry === '') {
+          return null;
+        }
+        return [`Detail ${index + 1}`, String(entry)];
+      })
+      .filter(Boolean);
   }
+
   if (specifications && typeof specifications === 'object') {
-    return Object.entries(specifications);
+    return Object.entries(specifications)
+      .filter(
+        ([, value]) => value !== null && value !== undefined && value !== ''
+      )
+      .map(([label, value]) => [String(label), String(value)]);
   }
+
   return [];
 }
 
 function ProductDetails() {
   const { productId } = useParams();
-  const product = useMemo(
-    () => PRODUCTS.find((item) => item.id === productId),
-    [productId]
-  );
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, loading: authLoading, logout } = useAuth();
+
+  const [product, setProduct] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [notFound, setNotFound] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   const [today] = useState(() => toDateInputValue(new Date()));
   const [rentalSelection, setRentalSelection] = useState(null);
@@ -73,28 +166,170 @@ function ProductDetails() {
   const quantity = productQuantities[productId] || 1;
   const [gallerySelection, setGallerySelection] = useState(null);
   const [failedImages, setFailedImages] = useState({});
+  const [addingForProduct, setAddingForProduct] = useState(null);
   const [addedForProduct, setAddedForProduct] = useState(null);
-  const [cartAddError, setCartAddError] = useState('');
+  const [cartAddErrors, setCartAddErrors] = useState({});
+  const cartAddError = cartAddErrors[productId] || '';
+
+  const addCartAbortRef = useRef(null);
+  const activeProductIdRef = useRef(productId);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [productId]);
+
+  useEffect(() => {
+    activeProductIdRef.current = productId;
+    setAddingForProduct(null);
+    return () => {
+      addCartAbortRef.current?.abort();
+      addCartAbortRef.current = null;
+    };
+  }, [productId]);
+
+  useEffect(() => {
+    const trimmedSlug = typeof productId === 'string' ? productId.trim() : '';
+    if (!trimmedSlug) {
+      setProduct(null);
+      setIsLoading(false);
+      setError(null);
+      setNotFound(true);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    async function loadProduct() {
+      setIsLoading(true);
+      setError(null);
+      setNotFound(false);
+      setProduct(null);
+
+      try {
+        const data = await apiRequest(
+          `/products/${encodeURIComponent(trimmedSlug)}`,
+          { signal: controller.signal }
+        );
+
+        if (!isActive || controller.signal.aborted) {
+          return;
+        }
+
+        if (data && typeof data === 'object') {
+          setProduct(data);
+        } else {
+          setNotFound(true);
+        }
+      } catch (err) {
+        if (
+          !isActive ||
+          controller.signal.aborted ||
+          err?.name === 'AbortError'
+        ) {
+          return;
+        }
+
+        if (err?.status === 404) {
+          setNotFound(true);
+        } else {
+          setError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to load product details right now.'
+          );
+        }
+      } finally {
+        if (isActive && !controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadProduct();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [productId, retryCount]);
+
   const galleryImages = useMemo(
     () => (product ? getProductImages(product) : []),
     [product]
   );
-  const galleryIndex =
-    gallerySelection?.productId === productId ? gallerySelection.index : 0;
-  const currentImage = galleryImages[galleryIndex] || galleryImages[0];
-  const specifications = product ? getProductSpecifications(product) : [];
-  const relatedProducts = useMemo(
-    () =>
-      product
-        ? PRODUCTS.filter(
-            (item) =>
-              item.category === product.category && item.id !== product.id
-          ).slice(0, 4)
-        : [],
+
+  const hasManualGallerySelection =
+    gallerySelection?.productId === productId &&
+    gallerySelection.index >= 0 &&
+    gallerySelection.index < galleryImages.length &&
+    !failedImages[galleryImages[gallerySelection.index]?.url];
+
+  const firstWorkingImageIndex = galleryImages.findIndex(
+    (image) => !failedImages[image.url]
+  );
+
+  const galleryIndex = hasManualGallerySelection
+    ? gallerySelection.index
+    : firstWorkingImageIndex >= 0
+      ? firstWorkingImageIndex
+      : 0;
+
+  const currentImage = galleryImages[galleryIndex] || galleryImages[0] || null;
+
+  const specifications = useMemo(
+    () => (product ? getProductSpecifications(product) : []),
     [product]
   );
 
-  if (!product) {
+  const handleRetry = () => {
+    setRetryCount((count) => count + 1);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="pdp-page">
+        <Header />
+        <main className="pdp-main pdp-main--empty">
+          <div className="pdp-container" role="status" aria-live="polite">
+            <h1>Loading product...</h1>
+            <p>Fetching product details.</p>
+          </div>
+        </main>
+        <Footer />
+        <AIAssistantButton />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="pdp-page">
+        <Header />
+        <main className="pdp-main pdp-main--empty">
+          <div className="pdp-container" role="alert">
+            <h1>Unable to load product</h1>
+            <p>{error}</p>
+            <button
+              type="button"
+              className="pdp-button pdp-button--primary"
+              onClick={handleRetry}
+            >
+              Retry
+            </button>
+            <Link to="/" className="pdp-continue">
+              <ArrowLeft size={16} />
+              Back to Home
+            </Link>
+          </div>
+        </main>
+        <Footer />
+        <AIAssistantButton />
+      </div>
+    );
+  }
+
+  if (notFound || !product) {
     return (
       <div className="pdp-page">
         <Header />
@@ -102,13 +337,6 @@ function ProductDetails() {
           <div className="pdp-container">
             <h1>Product not found</h1>
             <p>We could not find a listing matching this product link.</p>
-            <nav className="pdp-unavailable-categories" aria-label="Browse categories">
-              {CATEGORY_LIST.map((item) => (
-                <Link key={item.slug} to={`/categories/${item.slug}`}>
-                  {item.name}
-                </Link>
-              ))}
-            </nav>
             <Link to="/" className="pdp-button pdp-button--primary">
               <ArrowLeft size={18} />
               Continue Shopping
@@ -116,31 +344,53 @@ function ProductDetails() {
           </div>
         </main>
         <Footer />
+        <AIAssistantButton />
       </div>
     );
   }
 
-  const deposit = getDeposit(product);
+  const categoryName =
+    typeof product.category?.name === 'string'
+      ? product.category.name.trim()
+      : '';
+  const categorySlug =
+    typeof product.category?.slug === 'string'
+      ? product.category.slug.trim()
+      : '';
+
+  const dailyPrice = parseAmount(product.daily_rental_price);
+  const deposit = parseAmount(product.security_deposit) ?? 0;
+
   const duration = calculateRentalDuration(startDate, endDate);
   const maxEndDate = addRentalDays(startDate, MAX_RENTAL_DAYS);
-  const rentalPrice = product.pricePerDay * duration * quantity;
+  const rentalPrice = dailyPrice !== null ? dailyPrice * duration * quantity : 0;
   const totalDeposit = deposit * quantity;
+
   const productDescription =
-    product.description ||
-    `${product.name} is a sample ${product.categoryLabel.toLowerCase()} listing. Verified condition and specifications are not available in this demo.`;
+    typeof product.description === 'string' && product.description.trim()
+      ? product.description.trim()
+      : '';
+
   const rentalIsValid =
+    dailyPrice !== null &&
     startDate >= today &&
     endDate >= startDate &&
     duration >= 1 &&
     duration <= MAX_RENTAL_DAYS;
+  const isAddingToCart = addingForProduct === productId;
   const addedNotice = addedForProduct === productId;
 
   const setDateError = (message) => {
     setDateErrors((previous) => ({ ...previous, [productId]: message }));
   };
 
+  const setCartAddError = (message) => {
+    setCartAddErrors((previous) => ({ ...previous, [productId]: message }));
+  };
+
   const setQuantity = (updater) => {
     setCartAddError('');
+    setAddedForProduct(null);
     setProductQuantities((previous) => {
       const currentQuantity = previous[productId] || 1;
       return {
@@ -184,7 +434,11 @@ function ProductDetails() {
     setAddedForProduct(null);
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
+    if (isAddingToCart) {
+      return;
+    }
+
     if (!rentalIsValid) {
       setDateError('Choose valid rental dates before adding this listing.');
       return;
@@ -192,29 +446,85 @@ function ProductDetails() {
 
     setDateError('');
 
-    const cartItem = {
-      id: product.id,
-      name: product.name,
-      category: product.categoryLabel,
-      dailyPrice: product.pricePerDay,
-      deposit,
-      days: duration,
-      quantity,
-      startDate,
-      image: product.image,
-    };
+    const token = readStoredToken();
+    if (!token || (!authLoading && !user)) {
+      setAddedForProduct(null);
+      setCartAddError('');
+      navigate('/login', { state: { from: location } });
+      return;
+    }
+
+    if (!product.id) {
+      setAddedForProduct(null);
+      setCartAddError('Unable to add this product because its ID is missing.');
+      return;
+    }
+
+    const targetSlug = productId;
+    addCartAbortRef.current?.abort();
+    const controller = new AbortController();
+    addCartAbortRef.current = controller;
+
+    setAddingForProduct(targetSlug);
+    setAddedForProduct(null);
+    setCartAddError('');
 
     try {
-      addCartItem(cartItem);
-      setAddedForProduct(productId);
-      setCartAddError('');
-    } catch (error) {
+      await apiRequest('/cart/items', {
+        method: 'POST',
+        token,
+        signal: controller.signal,
+        body: {
+          product_id: product.id,
+          rental_start_date: startDate,
+          rental_duration_days: duration,
+          quantity,
+        },
+      });
+
+      if (
+        controller.signal.aborted ||
+        activeProductIdRef.current !== targetSlug
+      ) {
+        return;
+      }
+
+      setAddedForProduct(targetSlug);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        err?.name === 'AbortError' ||
+        activeProductIdRef.current !== targetSlug
+      ) {
+        return;
+      }
+
+      if (err?.status === 401 || err?.status === 403) {
+        logout();
+        navigate('/login', {
+          state: { from: location, sessionExpired: true },
+        });
+        return;
+      }
+
       setAddedForProduct(null);
       setCartAddError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to add this listing to your cart on this device.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to add this item to your cart right now.'
       );
+    } finally {
+      if (addCartAbortRef.current === controller) {
+        addCartAbortRef.current = null;
+      }
+      if (
+        !controller.signal.aborted &&
+        activeProductIdRef.current === targetSlug
+      ) {
+        setAddingForProduct((current) =>
+          current === targetSlug ? null : current
+        );
+      }
     }
   };
 
@@ -225,10 +535,12 @@ function ProductDetails() {
         <div className="pdp-container">
           <nav className="pdp-breadcrumb" aria-label="Breadcrumb">
             <Link to="/">Home</Link>
-            <ChevronRight size={14} />
-            <Link to={`/categories/${product.category}`}>
-              {product.categoryLabel}
-            </Link>
+            {categorySlug && categoryName && (
+              <>
+                <ChevronRight size={14} />
+                <Link to={`/categories/${categorySlug}`}>{categoryName}</Link>
+              </>
+            )}
             <ChevronRight size={14} />
             <span>{product.name}</span>
           </nav>
@@ -236,15 +548,15 @@ function ProductDetails() {
           <div className="pdp-layout">
             <section className="pdp-gallery" aria-label="Product image gallery">
               <div className="pdp-gallery-main">
-                {currentImage && !failedImages[currentImage] ? (
+                {currentImage && !failedImages[currentImage.url] ? (
                   <img
-                    src={currentImage}
-                    alt={product.name}
+                    src={currentImage.url}
+                    alt={currentImage.alt}
                     className="pdp-gallery-image"
                     onError={() =>
                       setFailedImages((previous) => ({
                         ...previous,
-                        [currentImage]: true,
+                        [currentImage.url]: true,
                       }))
                     }
                   />
@@ -263,7 +575,7 @@ function ProductDetails() {
                 <div className="pdp-thumbnails" aria-label="Product images">
                   {galleryImages.map((image, index) => (
                     <button
-                      key={image}
+                      key={image.url}
                       type="button"
                       className={`pdp-thumbnail ${galleryIndex === index ? 'is-active' : ''}`}
                       onClick={() =>
@@ -272,17 +584,17 @@ function ProductDetails() {
                       aria-label={`View product image ${index + 1}`}
                       aria-pressed={galleryIndex === index}
                     >
-                      {failedImages[image] ? (
+                      {failedImages[image.url] ? (
                         <ImageOff size={20} aria-hidden="true" />
                       ) : (
                         <img
-                          src={image}
+                          src={image.url}
                           alt=""
                           className="pdp-thumbnail-image"
                           onError={() =>
                             setFailedImages((previous) => ({
                               ...previous,
-                              [image]: true,
+                              [image.url]: true,
                             }))
                           }
                         />
@@ -295,21 +607,30 @@ function ProductDetails() {
 
             <section className="pdp-details" aria-labelledby="pdp-title">
               <div className="pdp-heading">
-                <span className="pdp-category">{product.categoryLabel}</span>
+                {categoryName && (
+                  <span className="pdp-category">{categoryName}</span>
+                )}
                 <h1 id="pdp-title">{product.name}</h1>
               </div>
 
-              <p className="pdp-description">{productDescription}</p>
+              {productDescription && (
+                <p className="pdp-description">{productDescription}</p>
+              )}
 
               <div className="pdp-price-row">
                 <div>
-                  <span className="pdp-price-context">Sample rental rate</span>
-                  <span className="pdp-price">{formatCurrency(product.pricePerDay)}</span>
-                  <span className="pdp-price-unit"> / day</span>
+                  <span className="pdp-price-context">Rental rate</span>
+                  {dailyPrice !== null ? (
+                    <>
+                      <span className="pdp-price">
+                        {formatCurrency(dailyPrice)}
+                      </span>
+                      <span className="pdp-price-unit"> / day</span>
+                    </>
+                  ) : (
+                    <span className="pdp-price">Price unavailable</span>
+                  )}
                 </div>
-                <span className="pdp-availability">
-                  Demo · availability not checked
-                </span>
               </div>
 
               <div className="pdp-booking-card">
@@ -386,20 +707,23 @@ function ProductDetails() {
                   </div>
                 </div>
 
-                <div className="pdp-estimate">
-                  <div>
-                    <span>Estimated rental price</span>
-                    <small>{formatCurrency(product.pricePerDay)} x {duration} days x {quantity}</small>
+                {dailyPrice !== null && (
+                  <div className="pdp-estimate">
+                    <div>
+                      <span>Estimated rental price</span>
+                      <small>
+                        {formatCurrency(dailyPrice)} x {duration}{' '}
+                        {duration === 1 ? 'day' : 'days'} x {quantity}
+                      </small>
+                    </div>
+                    <strong>{formatCurrency(rentalPrice)}</strong>
                   </div>
-                  <strong>{formatCurrency(rentalPrice)}</strong>
-                </div>
+                )}
+
                 <div className="pdp-deposit">
                   <div>
-                    <span>Sample security deposit</span>
-                    <small>
-                      Sample estimate only; not collected or refundable through
-                      this demo
-                    </small>
+                    <span>Security deposit</span>
+                    <small>Refundable deposit per rental unit</small>
                   </div>
                   <strong>{formatCurrency(totalDeposit)}</strong>
                 </div>
@@ -408,10 +732,10 @@ function ProductDetails() {
                   type="button"
                   className="pdp-button pdp-button--primary"
                   onClick={handleAddToCart}
-                  disabled={!rentalIsValid}
+                  disabled={!rentalIsValid || isAddingToCart}
                 >
                   <ShoppingBag size={18} />
-                  Add to Cart
+                  {isAddingToCart ? 'Adding to Cart...' : 'Add to Cart'}
                 </button>
                 {cartAddError && (
                   <p className="pdp-date-error" role="alert">
@@ -424,7 +748,10 @@ function ProductDetails() {
                     Added to your rental cart
                   </p>
                 )}
-                <Link to={`/categories/${product.category}`} className="pdp-continue">
+                <Link
+                  to={categorySlug ? `/categories/${categorySlug}` : '/'}
+                  className="pdp-continue"
+                >
                   <ArrowLeft size={16} />
                   Continue Shopping
                 </Link>
@@ -440,63 +767,42 @@ function ProductDetails() {
                   {specifications.map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
-                      <dd>{String(value)}</dd>
+                      <dd>{value}</dd>
                     </div>
                   ))}
                 </dl>
               ) : (
                 <p className="pdp-info-empty">
-                  Verified specifications are not provided for this demo
-                  listing.
+                  No additional specifications listed for this product.
                 </p>
               )}
             </section>
             <section className="pdp-info-card">
-              <h2>Rental terms (demo)</h2>
+              <h2>Rental terms</h2>
               <div className="pdp-info-row">
                 <CalendarDays size={18} />
-                <p>Rental duration is inclusive of both selected dates.</p>
+                <p>
+                  Rental duration is inclusive of both selected dates (up to{' '}
+                  {MAX_RENTAL_DAYS} days).
+                </p>
               </div>
               <div className="pdp-info-row">
                 <ShieldCheck size={18} />
                 <p>
-                  Deposit shown: {formatCurrency(totalDeposit)} sample estimate.
-                  No deposit is collected; actual refund terms are not set.
+                  Security deposit for this selection:{' '}
+                  {formatCurrency(totalDeposit)} ({formatCurrency(deposit)} per
+                  unit).
                 </p>
               </div>
               <div className="pdp-info-row">
                 <Truck size={18} />
                 <p>
-                  Availability, delivery, returns, and payment are not connected
-                  to live services.
+                  Stock availability and delivery eligibility are confirmed
+                  during checkout.
                 </p>
               </div>
             </section>
           </div>
-
-          {relatedProducts.length > 0 && (
-            <section className="pdp-related" aria-labelledby="pdp-related-title">
-              <div className="pdp-related-heading">
-                <div>
-                  <span className="pdp-category">More to explore</span>
-                  <h2 id="pdp-related-title">
-                    More from {product.categoryLabel}
-                  </h2>
-                </div>
-                <Link to={`/categories/${product.category}`}>
-                  Browse category
-                </Link>
-              </div>
-              <div className="pdp-related-grid">
-                {relatedProducts.map((relatedProduct) => (
-                  <ProductCard
-                    key={relatedProduct.id}
-                    product={relatedProduct}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
         </div>
       </main>
       <Footer />

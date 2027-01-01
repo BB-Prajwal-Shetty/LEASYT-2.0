@@ -25,6 +25,7 @@ SCHEMA_VERSION = "1"
 MAX_TOP_K = 50
 MAX_VECTOR_DIM = 16384
 _SAFE_COLLECTION_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_EMBEDDING_DIM_META_RE = re.compile(r"^[1-9]\d*$")
 _REQUIRED_DOC_COLS = frozenset(
     {
         "doc_id",
@@ -237,7 +238,24 @@ class SQLiteVectorStore:
         return {str(r["key"]): str(r["value"]) for r in rows}
 
     @staticmethod
+    def _parse_embedding_dim(raw_value: object) -> int:
+        if (
+            not isinstance(raw_value, str)
+            or _EMBEDDING_DIM_META_RE.fullmatch(raw_value) is None
+        ):
+            raise VectorStoreCorruptedError(
+                detail=f"Invalid embedding_dim metadata '{raw_value}'"
+            )
+        dim = int(raw_value)
+        if dim < 1 or dim > MAX_VECTOR_DIM:
+            raise VectorStoreCorruptedError(
+                detail=f"Invalid embedding_dim metadata '{raw_value}'"
+            )
+        return dim
+
+    @classmethod
     def _validate_meta(
+        cls,
         meta: dict[str, str],
         classification: DocumentClassification,
         collection_name: str,
@@ -260,6 +278,9 @@ class SQLiteVectorStore:
             raise VectorStoreCorruptedError(
                 detail=f"Unsupported schema_version '{meta.get('schema_version')}'"
             )
+        dim_raw = meta.get("embedding_dim")
+        if dim_raw is not None:
+            cls._parse_embedding_dim(dim_raw)
 
     def _verify_integrity(
         self,
@@ -446,24 +467,26 @@ class SQLiteVectorStore:
                 meta = self._read_meta(conn)
 
                 stored_model = meta.get("embedding_model")
-                stored_dim = meta.get("embedding_dim")
+                stored_dim_raw = meta.get("embedding_dim")
                 if stored_model is not None and stored_model != embedding_model:
                     raise VectorStoreError(
                         f"Collection uses embedding model '{stored_model}', "
                         f"cannot mix with '{embedding_model}' without re-indexing."
                     )
-                if stored_dim is not None and int(stored_dim) != expected_dim:
-                    raise VectorStoreError(
-                        f"Collection uses dimension {stored_dim}, "
-                        f"cannot mix with dimension {expected_dim}."
-                    )
+                if stored_dim_raw is not None:
+                    stored_dim = self._parse_embedding_dim(stored_dim_raw)
+                    if stored_dim != expected_dim:
+                        raise VectorStoreError(
+                            f"Collection uses dimension {stored_dim}, "
+                            f"cannot mix with dimension {expected_dim}."
+                        )
 
                 if stored_model is None:
                     conn.execute(
                         "INSERT OR REPLACE INTO collection_meta (key, value) VALUES (?, ?);",
                         ("embedding_model", embedding_model),
                     )
-                if stored_dim is None:
+                if stored_dim_raw is None:
                     conn.execute(
                         "INSERT OR REPLACE INTO collection_meta (key, value) VALUES (?, ?);",
                         ("embedding_dim", str(expected_dim)),
@@ -598,7 +621,9 @@ class SQLiteVectorStore:
                 document_count=doc_count,
                 chunk_count=chunk_count,
                 embedding_model=meta.get("embedding_model"),
-                embedding_dim=int(dim_raw) if dim_raw is not None else None,
+                embedding_dim=(
+                    self._parse_embedding_dim(dim_raw) if dim_raw is not None else None
+                ),
                 error=None,
             )
         except VectorStoreCorruptedError as exc:
@@ -728,12 +753,7 @@ class SQLiteVectorStore:
 
             stored_dim_raw = meta.get("embedding_dim")
             if stored_dim_raw is not None:
-                try:
-                    stored_dim = int(stored_dim_raw)
-                except ValueError as exc:
-                    raise VectorStoreCorruptedError(
-                        detail=f"Invalid embedding_dim metadata '{stored_dim_raw}'"
-                    ) from exc
+                stored_dim = self._parse_embedding_dim(stored_dim_raw)
                 if stored_dim != int(query_vec.size):
                     raise VectorStoreError(
                         f"Embedding dimension mismatch: index={stored_dim}, query={query_vec.size}."

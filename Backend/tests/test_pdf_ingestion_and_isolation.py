@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sqlite3
 
 import pymupdf
 import pytest
@@ -16,7 +17,7 @@ from app.services.ai.exceptions import (
 )
 from app.services.ai.ollama_client import OllamaClient
 from app.services.ai.pdf_ingestion import PDFIngestionPipeline, chunk_text, extract_pdf_pages
-from app.services.ai.vector_store import SQLiteVectorStore
+from app.services.ai.vector_store import ChunkRecord, SQLiteVectorStore
 
 
 class DeterministicEmbeddingService(EmbeddingService):
@@ -221,3 +222,65 @@ async def test_vector_store_corruption_and_invalid_search_inputs(tmp_path: Path)
     stats = store.get_collection_stats(DocumentClassification.CUSTOMER_SAFE)
     assert stats.ready is False
     assert stats.error is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_dim", ["abc", "0", "-4", "999999"])
+async def test_vector_store_malformed_embedding_dim_metadata_raises_corrupted_error(
+    tmp_path: Path,
+    bad_dim: str,
+) -> None:
+    settings = _make_settings(tmp_path)
+    kb_dir = settings.resolve_kb_dir()
+    faq_path = kb_dir / "customer_safe" / "faq.pdf"
+    _create_pdf(
+        faq_path,
+        ["Security deposits are listed as prototype estimates in LEASYT."],
+    )
+
+    embedder = DeterministicEmbeddingService(settings)
+    store = SQLiteVectorStore(settings)
+    pipeline = PDFIngestionPipeline(settings, embedder, store)
+    await pipeline.ingest_directory()
+
+    db_path = settings.resolve_vector_store_dir() / "customer_safe.db"
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO collection_meta (key, value) VALUES (?, ?);",
+            ("embedding_dim", bad_dim),
+        )
+        conn.commit()
+
+    stats = store.get_collection_stats(DocumentClassification.CUSTOMER_SAFE)
+    assert stats.ready is False
+    assert stats.error is not None
+    assert "corrupted" in stats.error.lower()
+
+    with pytest.raises(VectorStoreCorruptedError) as search_exc:
+        store.search_customer_safe([1.0, 0.0, 0.0, 0.0])
+    assert "embedding_dim" in str(search_exc.value)
+
+    with pytest.raises(VectorStoreCorruptedError) as upsert_exc:
+        store.upsert_document(
+            doc_id="extra-doc",
+            filename="extra.pdf",
+            relative_path="customer_safe/extra.pdf",
+            file_hash="a" * 64,
+            classification=DocumentClassification.CUSTOMER_SAFE,
+            page_count=1,
+            chunks=[
+                ChunkRecord(
+                    chunk_id="extra-doc:0",
+                    doc_id="extra-doc",
+                    filename="extra.pdf",
+                    page_number=1,
+                    section="General",
+                    chunk_index=0,
+                    classification=DocumentClassification.CUSTOMER_SAFE,
+                    text="Security deposit overview.",
+                    embedding=[1.0, 0.0, 0.0, 0.0],
+                )
+            ],
+            embedding_model=settings.AI_EMBEDDING_MODEL,
+        )
+    assert "embedding_dim" in str(upsert_exc.value)

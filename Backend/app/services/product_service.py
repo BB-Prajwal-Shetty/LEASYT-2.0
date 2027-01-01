@@ -36,6 +36,8 @@ def _build_active_product_filters(
                 or_(
                     Product.name.ilike(pattern, escape="\\"),
                     Product.description.ilike(pattern, escape="\\"),
+                    Category.name.ilike(pattern, escape="\\"),
+                    Category.slug.ilike(pattern, escape="\\"),
                 )
             )
 

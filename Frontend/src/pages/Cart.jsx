@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ShoppingBag,
   Trash2,
@@ -20,153 +20,690 @@ import {
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
 import {
-  calculateCouponDiscount,
-  calculateCartTotals,
-  calculateItemDeposit,
-  calculateItemRental,
   calculateRentalEndDate,
   DELIVERY_FEE_STANDARD,
   FREE_DELIVERY_THRESHOLD,
   formatRentalDate,
-  getRentalItemError,
-  readCart,
+  MAX_RENTAL_DAYS,
+  MAX_RENTAL_QUANTITY,
   toDateInputValue,
-  writeCart,
 } from '../utils/cart';
 import './Cart.css';
 
-const SAMPLE_COUPONS = {
-  LEASYT10: {
-    code: 'LEASYT10',
-    type: 'percent',
-    value: 10,
-    label: '10% off rental charges',
-  },
-  BLR150: {
-    code: 'BLR150',
-    type: 'flat',
-    value: 150,
-    label: '₹150 off rental charges',
-  },
-};
+const AUTH_TOKEN_KEY = 'leasyt_access_token';
+
+function readStoredToken() {
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const token = storage.getItem(AUTH_TOKEN_KEY);
+      if (typeof token === 'string' && token.trim()) {
+        return token.trim();
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function parseMoney(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : 0;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
 
 function formatCurrency(amount) {
-  return `₹${amount.toLocaleString('en-IN')}`;
+  return `₹${parseMoney(amount).toLocaleString('en-IN')}`;
+}
+
+function isValidDateInput(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+  return (
+    Number.isFinite(timestamp) &&
+    new Date(timestamp).toISOString().slice(0, 10) === value
+  );
+}
+
+function getStartDateValidationError(dateValue, today) {
+  if (!isValidDateInput(dateValue)) {
+    return 'Choose a valid rental start date.';
+  }
+  if (dateValue < today) {
+    return 'Rental start dates cannot be in the past.';
+  }
+  return '';
+}
+
+function formatCouponBenefit(coupon) {
+  if (!coupon) return '';
+  const value = parseMoney(coupon.discount_value);
+  if (coupon.discount_type === 'percentage') {
+    return `${value}% off rental charges`;
+  }
+  return `${formatCurrency(value)} off rental charges`;
 }
 
 function Cart() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user, loading: authLoading, logout } = useAuth();
+
   const [today] = useState(() => toDateInputValue(new Date()));
-  const [cartItems, setCartItems] = useState(() => readCart([]));
-  const [dateErrors, setDateErrors] = useState({});
+  const [cart, setCart] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
+
+  const [pendingItemIds, setPendingItemIds] = useState({});
+  const [itemErrors, setItemErrors] = useState({});
+  const [isClearingCart, setIsClearingCart] = useState(false);
+  const [cartActionError, setCartActionError] = useState('');
+
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponError, setCouponError] = useState('');
+  const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
+
+  const isMountedRef = useRef(true);
+  const controllersRef = useRef(new Set());
+  const couponControllerRef = useRef(null);
 
   useEffect(() => {
-    writeCart(cartItems);
-  }, [cartItems]);
+    isMountedRef.current = true;
+    const controllers = controllersRef.current;
+    return () => {
+      isMountedRef.current = false;
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
+    };
+  }, []);
 
-  const handleQuantityChange = (cartEntryId, delta) => {
-    setCartItems((prev) =>
-      prev.map((item) => {
-        if (item.cartEntryId !== cartEntryId) return item;
-        const nextQty = Math.min(10, Math.max(1, item.quantity + delta));
-        return { ...item, quantity: nextQty };
-      })
-    );
+  const redirectToLogin = (sessionExpired = false) => {
+    if (sessionExpired) {
+      logout();
+    }
+    navigate('/login', {
+      replace: true,
+      state: {
+        from: location,
+        ...(sessionExpired ? { sessionExpired: true } : {}),
+      },
+    });
   };
 
-  const handleDurationChange = (cartEntryId, delta) => {
-    setCartItems((prev) =>
-      prev.map((item) => {
-        if (item.cartEntryId !== cartEntryId) return item;
-        const nextDays = Math.min(30, Math.max(1, item.days + delta));
-        return { ...item, days: nextDays };
-      })
-    );
-  };
+  useEffect(() => {
+    if (authLoading) {
+      return undefined;
+    }
 
-  const handleStartDateChange = (cartEntryId, newDate) => {
-    const item = cartItems.find((cartItem) => cartItem.cartEntryId === cartEntryId);
-    const error = getRentalItemError(
-      item ? { ...item, startDate: newDate } : null,
-      today
-    );
-    if (error) {
-      setDateErrors((previous) => ({ ...previous, [cartEntryId]: error }));
+    const token = readStoredToken();
+    if (!user || !token) {
+      navigate('/login', {
+        replace: true,
+        state: { from: location },
+      });
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    let isActive = true;
+
+    async function fetchCart() {
+      setIsLoading(true);
+      setLoadError('');
+
+      try {
+        const data = await apiRequest('/cart', {
+          token,
+          signal: controller.signal,
+        });
+
+        if (!isActive || !isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        setCart(data && typeof data === 'object' ? data : { items: [] });
+      } catch (err) {
+        if (
+          !isActive ||
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          err?.name === 'AbortError'
+        ) {
+          return;
+        }
+
+        if (err?.status === 401 || err?.status === 403) {
+          logout();
+          navigate('/login', {
+            replace: true,
+            state: { from: location, sessionExpired: true },
+          });
+          return;
+        }
+
+        setLoadError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to load your rental cart right now.'
+        );
+      } finally {
+        controllersRef.current.delete(controller);
+        if (isActive && isMountedRef.current && !controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    fetchCart();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+      controllersRef.current.delete(controller);
+    };
+  }, [authLoading, user, retryCount, logout, navigate, location]);
+
+  const revalidateCouponCode = async (code, token) => {
+    if (!code) {
       return;
     }
 
-    setCartItems((prev) =>
-      prev.map((item) =>
-        item.cartEntryId === cartEntryId ? { ...item, startDate: newDate } : item
-      )
-    );
-    setDateErrors((previous) => ({ ...previous, [cartEntryId]: '' }));
+    couponControllerRef.current?.abort();
+
+    setIsValidatingCoupon(false);
+    const controller = new AbortController();
+    couponControllerRef.current = controller;
+    controllersRef.current.add(controller);
+
+    setIsValidatingCoupon(true);
+    setCouponError('');
+
+    try {
+      const response = await apiRequest('/cart/coupon/validate', {
+        method: 'POST',
+        token,
+        signal: controller.signal,
+        body: { code },
+      });
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      setAppliedCoupon(response);
+      setCouponError('');
+    } catch (err) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        err?.name === 'AbortError'
+      ) {
+        return;
+      }
+
+      if (err?.status === 401 || err?.status === 403) {
+        redirectToLogin(true);
+        return;
+      }
+
+      setAppliedCoupon(null);
+      setCouponError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Previously applied coupon is no longer valid for this cart.'
+      );
+    } finally {
+      controllersRef.current.delete(controller);
+      if (couponControllerRef.current === controller) {
+        couponControllerRef.current = null;
+      }
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setIsValidatingCoupon(false);
+      }
+    }
   };
 
-  const handleRemoveItem = (cartEntryId) => {
-    setCartItems((prev) =>
-      prev.filter((item) => item.cartEntryId !== cartEntryId)
-    );
-    setDateErrors((previous) => {
+  const syncCouponAfterCartMutation = async (nextCart, token) => {
+    const previousCode = appliedCoupon?.code;
+    couponControllerRef.current?.abort();
+
+    setIsValidatingCoupon(false);
+    setAppliedCoupon(null);
+
+    if (!previousCode) {
+      return;
+    }
+
+    if (!Array.isArray(nextCart?.items) || nextCart.items.length === 0) {
+      setCouponError('');
+      return;
+    }
+
+    await revalidateCouponCode(previousCode, token);
+  };
+
+  const setItemPending = (itemId, pending) => {
+    setPendingItemIds((previous) => {
+      if (pending) {
+        return { ...previous, [itemId]: true };
+      }
       const next = { ...previous };
-      delete next[cartEntryId];
+      delete next[itemId];
       return next;
     });
   };
 
-  const handleClearCart = () => {
-    setCartItems([]);
-    setDateErrors({});
+  const handleUpdateCartItem = async (itemId, payload) => {
+    if (isClearingCart || pendingItemIds[itemId]) {
+      return;
+    }
+
+    const token = readStoredToken();
+    if (!token || !user) {
+      redirectToLogin(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    setItemPending(itemId, true);
+    setCartActionError('');
+    setItemErrors((previous) => ({ ...previous, [itemId]: '' }));
+
+    try {
+      const updatedCart = await apiRequest(
+        `/cart/items/${encodeURIComponent(itemId)}`,
+        {
+          method: 'PATCH',
+          token,
+          signal: controller.signal,
+          body: payload,
+        }
+      );
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      setCart(updatedCart);
+      await syncCouponAfterCartMutation(updatedCart, token);
+    } catch (err) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        err?.name === 'AbortError'
+      ) {
+        return;
+      }
+
+      if (err?.status === 401 || err?.status === 403) {
+        redirectToLogin(true);
+        return;
+      }
+
+      setItemErrors((previous) => ({
+        ...previous,
+        [itemId]:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to update this cart item right now.',
+      }));
+    } finally {
+      controllersRef.current.delete(controller);
+      if (isMountedRef.current) {
+        setItemPending(itemId, false);
+      }
+    }
+  };
+
+  const handleQuantityChange = (item, delta) => {
+    const nextQty = Math.min(
+      MAX_RENTAL_QUANTITY,
+      Math.max(1, item.quantity + delta)
+    );
+    if (nextQty === item.quantity) {
+      return;
+    }
+    handleUpdateCartItem(item.id, { quantity: nextQty });
+  };
+
+  const handleDurationChange = (item, delta) => {
+    const nextDays = Math.min(
+      MAX_RENTAL_DAYS,
+      Math.max(1, item.rental_duration_days + delta)
+    );
+    if (nextDays === item.rental_duration_days) {
+      return;
+    }
+    handleUpdateCartItem(item.id, { rental_duration_days: nextDays });
+  };
+
+  const handleStartDateChange = (item, newDate) => {
+    const validationError = getStartDateValidationError(newDate, today);
+    if (validationError) {
+      setItemErrors((previous) => ({
+        ...previous,
+        [item.id]: validationError,
+      }));
+      return;
+    }
+
+    if (newDate === item.rental_start_date) {
+      setItemErrors((previous) => ({ ...previous, [item.id]: '' }));
+      return;
+    }
+
+    handleUpdateCartItem(item.id, { rental_start_date: newDate });
+  };
+
+  const handleRemoveItem = async (itemId) => {
+    if (isClearingCart || pendingItemIds[itemId]) {
+      return;
+    }
+
+    const token = readStoredToken();
+    if (!token || !user) {
+      redirectToLogin(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    setItemPending(itemId, true);
+    setCartActionError('');
+    setItemErrors((previous) => ({ ...previous, [itemId]: '' }));
+
+    try {
+      await apiRequest(`/cart/items/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+        token,
+        signal: controller.signal,
+      });
+
+      const refreshedCart = await apiRequest('/cart', {
+        token,
+        signal: controller.signal,
+      });
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      setCart(refreshedCart);
+      setItemErrors((previous) => {
+        const next = { ...previous };
+        delete next[itemId];
+        return next;
+      });
+      await syncCouponAfterCartMutation(refreshedCart, token);
+    } catch (err) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        err?.name === 'AbortError'
+      ) {
+        return;
+      }
+
+      if (err?.status === 401 || err?.status === 403) {
+        redirectToLogin(true);
+        return;
+      }
+
+      setItemErrors((previous) => ({
+        ...previous,
+        [itemId]:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to remove this item right now.',
+      }));
+    } finally {
+      controllersRef.current.delete(controller);
+      if (isMountedRef.current) {
+        setItemPending(itemId, false);
+      }
+    }
+  };
+
+  const handleClearCart = async () => {
+    const itemsToDelete = Array.isArray(cart?.items) ? cart.items : [];
+    if (
+      isClearingCart ||
+      itemsToDelete.length === 0 ||
+      Object.keys(pendingItemIds).length > 0
+    ) {
+      return;
+    }
+
+    const token = readStoredToken();
+    if (!token || !user) {
+      redirectToLogin(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    controllersRef.current.add(controller);
+    couponControllerRef.current?.abort();
+
+    setIsValidatingCoupon(false);
+
+    setIsClearingCart(true);
+    setCartActionError('');
+    setItemErrors({});
     setAppliedCoupon(null);
     setCouponInput('');
     setCouponError('');
+
+    try {
+      const results = await Promise.allSettled(
+        itemsToDelete.map((item) =>
+          apiRequest(`/cart/items/${encodeURIComponent(item.id)}`, {
+            method: 'DELETE',
+            token,
+            signal: controller.signal,
+          })
+        )
+      );
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      const rejected = results.filter((res) => res.status === 'rejected');
+      const authFailure = rejected.find(
+        (res) => res.reason?.status === 401 || res.reason?.status === 403
+      );
+      if (authFailure) {
+        redirectToLogin(true);
+        return;
+      }
+
+      try {
+        const refreshedCart = await apiRequest('/cart', {
+          token,
+          signal: controller.signal,
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        setCart(refreshedCart);
+      } catch (refreshErr) {
+        if (
+          !isMountedRef.current ||
+          controller.signal.aborted ||
+          refreshErr?.name === 'AbortError'
+        ) {
+          return;
+        }
+
+        if (refreshErr?.status === 401 || refreshErr?.status === 403) {
+          redirectToLogin(true);
+          return;
+        }
+
+        setLoadError(
+          refreshErr instanceof Error && refreshErr.message
+            ? refreshErr.message
+            : 'Unable to refresh your cart.'
+        );
+      }
+
+      if (rejected.length > 0) {
+        const firstError = rejected[0].reason;
+        setCartActionError(
+          rejected.length === itemsToDelete.length
+            ? firstError instanceof Error && firstError.message
+              ? firstError.message
+              : 'Unable to clear your cart right now.'
+            : `${rejected.length} of ${itemsToDelete.length} items could not be removed. Please try again.`
+        );
+      }
+    } finally {
+      controllersRef.current.delete(controller);
+      if (isMountedRef.current) {
+        setIsClearingCart(false);
+      }
+    }
   };
 
-  const handleApplyCoupon = (e) => {
+  const handleApplyCoupon = async (e) => {
     e.preventDefault();
-    const normalized = couponInput.trim().toUpperCase();
+    if (isValidatingCoupon || isClearingCart) {
+      return;
+    }
 
+    const normalized = couponInput.trim().toUpperCase();
     if (!normalized) {
       setCouponError('Please enter a promo code.');
       return;
     }
 
-    const matchedCoupon = SAMPLE_COUPONS[normalized];
-    if (!matchedCoupon) {
-      setCouponError('Invalid code. Try LEASYT10 or BLR150.');
+    const token = readStoredToken();
+    if (!token || !user) {
+      redirectToLogin(false);
       return;
     }
 
-    setAppliedCoupon(matchedCoupon);
+    couponControllerRef.current?.abort();
+
+    setIsValidatingCoupon(false);
+    const controller = new AbortController();
+    couponControllerRef.current = controller;
+    controllersRef.current.add(controller);
+
+    setIsValidatingCoupon(true);
     setCouponError('');
-    setCouponInput('');
+
+    try {
+      const response = await apiRequest('/cart/coupon/validate', {
+        method: 'POST',
+        token,
+        signal: controller.signal,
+        body: { code: normalized },
+      });
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
+      setAppliedCoupon(response);
+      setCouponError('');
+      setCouponInput('');
+    } catch (err) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        err?.name === 'AbortError'
+      ) {
+        return;
+      }
+
+      if (err?.status === 401 || err?.status === 403) {
+        redirectToLogin(true);
+        return;
+      }
+
+      setAppliedCoupon(null);
+      setCouponError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to validate this promo code.'
+      );
+    } finally {
+      controllersRef.current.delete(controller);
+      if (couponControllerRef.current === controller) {
+        couponControllerRef.current = null;
+      }
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setIsValidatingCoupon(false);
+      }
+    }
   };
 
   const handleRemoveCoupon = () => {
+    couponControllerRef.current?.abort();
+
+    setIsValidatingCoupon(false);
     setAppliedCoupon(null);
     setCouponError('');
   };
 
+  const cartItems = Array.isArray(cart?.items) ? cart.items : [];
+  const totalItemCount =
+    typeof cart?.item_count === 'number'
+      ? cart.item_count
+      : cartItems.reduce((sum, item) => sum + (item.quantity || 0), 0);
+
+  const rentalSubtotal = parseMoney(cart?.rental_subtotal);
+  const totalSecurityDeposit = parseMoney(cart?.security_deposit_total);
+  const discountAmount = appliedCoupon
+    ? parseMoney(appliedCoupon.discount_amount)
+    : 0;
+  const discountedRentalSubtotal = appliedCoupon
+    ? parseMoney(appliedCoupon.discounted_rental_subtotal)
+    : rentalSubtotal;
+
+  const deliveryFee =
+    cartItems.length === 0
+      ? 0
+      : rentalSubtotal >= FREE_DELIVERY_THRESHOLD
+        ? 0
+        : DELIVERY_FEE_STANDARD;
+
+  const estimatedTotalPayable =
+    discountedRentalSubtotal + deliveryFee + totalSecurityDeposit;
+
+  const invalidCartItems = cartItems.filter((item) =>
+    Boolean(getStartDateValidationError(item.rental_start_date, today))
+  );
+  const hasPendingMutations =
+    isClearingCart || Object.keys(pendingItemIds).length > 0;
+
   const handleCheckout = () => {
+    if (invalidCartItems.length > 0 || hasPendingMutations || isValidatingCoupon) {
+      return;
+    }
     navigate('/checkout', { state: { appliedCoupon } });
   };
 
-  const { rentalSubtotal, totalSecurityDeposit, totalItemCount } =
-    calculateCartTotals(cartItems);
-
-  const discountAmount = calculateCouponDiscount(rentalSubtotal, appliedCoupon);
-
-  const {
-    deliveryFee,
-    estimatedTotalPayable,
-  } = calculateCartTotals(cartItems, discountAmount);
-  const invalidCartItems = cartItems.filter(
-    (item) => getRentalItemError(item, today)
-  );
+  const handleRetryLoad = () => {
+    setRetryCount((count) => count + 1);
+  };
 
   return (
     <div className="cart-page-shell">
@@ -182,8 +719,8 @@ function Cart() {
               </div>
               <h1 className="cart-title">Your Rental Cart</h1>
               <p className="cart-subtitle">
-                Review sample rental dates, adjust durations, and preview
-                estimated costs before checkout.
+                Review rental dates, adjust durations, and preview estimated
+                costs before checkout.
               </p>
             </div>
 
@@ -205,15 +742,51 @@ function Cart() {
             </nav>
           </div>
 
-          {cartItems.length === 0 ? (
+          {authLoading || isLoading ? (
+            <section
+              className="cart-empty-state"
+              role="status"
+              aria-live="polite"
+              aria-label="Loading cart"
+            >
+              <div className="cart-empty-icon-wrap">
+                <ShoppingBag size={42} aria-hidden="true" />
+              </div>
+              <h2 className="cart-empty-title">Loading your rental cart...</h2>
+              <p className="cart-empty-text">
+                Fetching your saved rental items and totals.
+              </p>
+            </section>
+          ) : loadError ? (
+            <section
+              className="cart-empty-state"
+              role="alert"
+              aria-label="Cart error"
+            >
+              <div className="cart-empty-icon-wrap">
+                <AlertCircle size={42} aria-hidden="true" />
+              </div>
+              <h2 className="cart-empty-title">Unable to load your cart</h2>
+              <p className="cart-empty-text">{loadError}</p>
+              <div className="cart-empty-actions">
+                <button
+                  type="button"
+                  className="cart-browse-btn"
+                  onClick={handleRetryLoad}
+                >
+                  <span>Retry</span>
+                </button>
+              </div>
+            </section>
+          ) : cartItems.length === 0 ? (
             <section className="cart-empty-state" aria-label="Empty cart">
               <div className="cart-empty-icon-wrap">
                 <ShoppingBag size={42} aria-hidden="true" />
               </div>
               <h2 className="cart-empty-title">Your rental cart is empty</h2>
               <p className="cart-empty-text">
-                Explore sample books, costumes, jewellery, gadgets, and
-                accessories in the demo catalogue.
+                Explore books, costumes, jewellery, gadgets, and accessories to
+                add items to your rental bag.
               </p>
               <div className="cart-empty-actions">
                 <Link to="/" className="cart-browse-btn">
@@ -228,7 +801,8 @@ function Cart() {
                 <div className="cart-toolbar">
                   <div className="cart-toolbar-info">
                     <span className="cart-item-count-pill">
-                      {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} ({totalItemCount}{' '}
+                      {cartItems.length}{' '}
+                      {cartItems.length === 1 ? 'item' : 'items'} ({totalItemCount}{' '}
                       {totalItemCount === 1 ? 'unit' : 'units'})
                     </span>
                     <Link to="/" className="cart-continue-link">
@@ -241,42 +815,87 @@ function Cart() {
                     type="button"
                     className="cart-clear-btn"
                     onClick={handleClearCart}
+                    disabled={hasPendingMutations}
                   >
                     <Trash2 size={15} aria-hidden="true" />
-                    <span>Clear Cart</span>
+                    <span>{isClearingCart ? 'Clearing...' : 'Clear Cart'}</span>
                   </button>
                 </div>
 
+                {cartActionError && (
+                  <p className="cart-validation-error" role="alert">
+                    {cartActionError}
+                  </p>
+                )}
+
                 <div className="cart-items-list">
                   {cartItems.map((item) => {
-                    const itemRentalTotal = calculateItemRental(item);
-                    const itemDepositTotal = calculateItemDeposit(item);
-                    const formattedStart = formatRentalDate(item.startDate);
-                    const formattedEnd = calculateRentalEndDate(item.startDate, item.days);
+                    const product = item.product || {};
+                    const productName = product.name || 'Rental item';
+                    const productSlug = product.slug || '';
+                    const dailyPrice = parseMoney(product.daily_rental_price);
+                    const unitDeposit = parseMoney(product.security_deposit);
+                    const itemRentalTotal = parseMoney(item.rental_subtotal);
+                    const itemDepositTotal = parseMoney(
+                      item.security_deposit_total
+                    );
+                    const formattedStart = formatRentalDate(
+                      item.rental_start_date
+                    );
+                    const formattedEnd = calculateRentalEndDate(
+                      item.rental_start_date,
+                      item.rental_duration_days
+                    );
+                    const dateError = getStartDateValidationError(
+                      item.rental_start_date,
+                      today
+                    );
+                    const itemError = itemErrors[item.id] || dateError;
+                    const isItemBusy =
+                      isClearingCart || Boolean(pendingItemIds[item.id]);
 
                     return (
-                      <article key={item.cartEntryId} className="cart-item-card">
+                      <article key={item.id} className="cart-item-card">
                         <div className="cart-item-media">
-                          <img
-                            src={item.image}
-                            alt={item.name}
+                          <div
                             className="cart-item-image"
-                            loading="lazy"
-                          />
-                          <span className="cart-item-category-badge">{item.category}</span>
+                            style={{
+                              display: 'grid',
+                              placeItems: 'center',
+                              color: 'var(--color-text-light, #64748b)',
+                            }}
+                            aria-hidden="true"
+                          >
+                            <ShoppingBag size={28} />
+                          </div>
                         </div>
 
                         <div className="cart-item-body">
                           <div className="cart-item-header">
                             <div>
-                              <h2 className="cart-item-name">{item.name}</h2>
+                              <h2 className="cart-item-name">
+                                {productSlug ? (
+                                  <Link
+                                    to={`/products/${productSlug}`}
+                                    style={{
+                                      color: 'inherit',
+                                      textDecoration: 'none',
+                                    }}
+                                  >
+                                    {productName}
+                                  </Link>
+                                ) : (
+                                  productName
+                                )}
+                              </h2>
                               <p className="cart-item-rate">
-                                <strong>{formatCurrency(item.dailyPrice)}</strong> / day
+                                <strong>{formatCurrency(dailyPrice)}</strong> / day
                                 <span className="cart-rate-dot" aria-hidden="true">
                                   •
                                 </span>
                                 <span>
-                                  Sample deposit estimate: {formatCurrency(item.deposit)} / unit
+                                  Demo deposit estimate:{' '}
+                                  {formatCurrency(unitDeposit)} / unit
                                 </span>
                               </p>
                             </div>
@@ -284,8 +903,9 @@ function Cart() {
                             <button
                               type="button"
                               className="cart-remove-btn"
-                              onClick={() => handleRemoveItem(item.cartEntryId)}
-                              aria-label={`Remove ${item.name} from cart`}
+                              onClick={() => handleRemoveItem(item.id)}
+                              disabled={isItemBusy}
+                              aria-label={`Remove ${productName} from cart`}
                             >
                               <Trash2 size={17} aria-hidden="true" />
                               <span>Remove</span>
@@ -304,34 +924,29 @@ function Cart() {
                               <span>Start:</span>
                               <input
                                 type="date"
-                                value={item.startDate}
+                                value={item.rental_start_date}
                                 min={today}
+                                disabled={isItemBusy}
                                 onChange={(e) =>
-                                  handleStartDateChange(item.cartEntryId, e.target.value)
+                                  handleStartDateChange(item, e.target.value)
                                 }
-                                aria-label={`Rental start date for ${item.name}`}
-                                aria-invalid={Boolean(
-                                  dateErrors[item.cartEntryId] ||
-                                    getRentalItemError(item, today)
-                                )}
+                                aria-label={`Rental start date for ${productName}`}
+                                aria-invalid={Boolean(itemError)}
                                 aria-describedby={
-                                  dateErrors[item.cartEntryId] ||
-                                  getRentalItemError(item, today)
-                                    ? `cart-date-error-${item.cartEntryId}`
+                                  itemError
+                                    ? `cart-date-error-${item.id}`
                                     : undefined
                                 }
                               />
                             </label>
                           </div>
-                          {(dateErrors[item.cartEntryId] ||
-                            getRentalItemError(item, today)) && (
+                          {itemError && (
                             <p
-                              id={`cart-date-error-${item.cartEntryId}`}
+                              id={`cart-date-error-${item.id}`}
                               className="cart-validation-error"
                               role="alert"
                             >
-                              {dateErrors[item.cartEntryId] ||
-                                getRentalItemError(item, today)}
+                              {itemError}
                             </p>
                           )}
 
@@ -342,21 +957,29 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleDurationChange(item.cartEntryId, -1)}
-                                  disabled={item.days <= 1}
-                                  aria-label={`Decrease rental days for ${item.name}`}
+                                  onClick={() => handleDurationChange(item, -1)}
+                                  disabled={
+                                    isItemBusy || item.rental_duration_days <= 1
+                                  }
+                                  aria-label={`Decrease rental days for ${productName}`}
                                 >
                                   <Minus size={15} />
                                 </button>
                                 <span className="cart-stepper-value">
-                                  {item.days} {item.days === 1 ? 'day' : 'days'}
+                                  {item.rental_duration_days}{' '}
+                                  {item.rental_duration_days === 1
+                                    ? 'day'
+                                    : 'days'}
                                 </span>
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleDurationChange(item.cartEntryId, 1)}
-                                  disabled={item.days >= 30}
-                                  aria-label={`Increase rental days for ${item.name}`}
+                                  onClick={() => handleDurationChange(item, 1)}
+                                  disabled={
+                                    isItemBusy ||
+                                    item.rental_duration_days >= MAX_RENTAL_DAYS
+                                  }
+                                  aria-label={`Increase rental days for ${productName}`}
                                 >
                                   <Plus size={15} />
                                 </button>
@@ -369,19 +992,24 @@ function Cart() {
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleQuantityChange(item.cartEntryId, -1)}
-                                  disabled={item.quantity <= 1}
-                                  aria-label={`Decrease quantity for ${item.name}`}
+                                  onClick={() => handleQuantityChange(item, -1)}
+                                  disabled={isItemBusy || item.quantity <= 1}
+                                  aria-label={`Decrease quantity for ${productName}`}
                                 >
                                   <Minus size={15} />
                                 </button>
-                                <span className="cart-stepper-value">{item.quantity}</span>
+                                <span className="cart-stepper-value">
+                                  {item.quantity}
+                                </span>
                                 <button
                                   type="button"
                                   className="cart-stepper-btn"
-                                  onClick={() => handleQuantityChange(item.cartEntryId, 1)}
-                                  disabled={item.quantity >= 10}
-                                  aria-label={`Increase quantity for ${item.name}`}
+                                  onClick={() => handleQuantityChange(item, 1)}
+                                  disabled={
+                                    isItemBusy ||
+                                    item.quantity >= MAX_RENTAL_QUANTITY
+                                  }
+                                  aria-label={`Increase quantity for ${productName}`}
                                 >
                                   <Plus size={15} />
                                 </button>
@@ -390,14 +1018,15 @@ function Cart() {
 
                             <div className="cart-item-pricing">
                               <span className="cart-item-pricing-label">
-                                Rental charge ({formatCurrency(item.dailyPrice)} × {item.days}d ×{' '}
-                                {item.quantity})
+                                Rental charge ({formatCurrency(dailyPrice)} ×{' '}
+                                {item.rental_duration_days}d × {item.quantity})
                               </span>
                               <strong className="cart-item-total">
                                 {formatCurrency(itemRentalTotal)}
                               </strong>
                               <span className="cart-item-deposit-note">
-                                + {formatCurrency(itemDepositTotal)} sample deposit
+                                + {formatCurrency(itemDepositTotal)} demo
+                                deposit
                               </span>
                             </div>
                           </div>
@@ -408,23 +1037,29 @@ function Cart() {
                 </div>
 
                 <div className="cart-info-grid">
-                  <section className="cart-info-card" aria-label="Bengaluru delivery information">
+                  <section
+                    className="cart-info-card"
+                    aria-label="Bengaluru delivery information"
+                  >
                     <div className="cart-info-card-header">
                       <Truck size={20} aria-hidden="true" />
                       <h3>Delivery estimate (demo)</h3>
                     </div>
                     <p>
-                      Delivery availability and return pickup are not connected
-                      to a service in this demo.
+                      Delivery fee shown below is a demo-only UI estimate and is
+                      not returned by the cart API.
                     </p>
                     <p className="cart-info-footnote">
-                      A sample fee of {formatCurrency(DELIVERY_FEE_STANDARD)} is
-                      shown, with a sample waiver threshold of{' '}
-                      {formatCurrency(FREE_DELIVERY_THRESHOLD)}.
+                      Estimated standard fee:{' '}
+                      {formatCurrency(DELIVERY_FEE_STANDARD)}, waived on demo
+                      estimates above {formatCurrency(FREE_DELIVERY_THRESHOLD)}.
                     </p>
                   </section>
 
-                  <section className="cart-info-card" aria-label="LEASYT rental trust guarantees">
+                  <section
+                    className="cart-info-card"
+                    aria-label="LEASYT rental trust guarantees"
+                  >
                     <div className="cart-info-card-header">
                       <ShieldCheck size={20} aria-hidden="true" />
                       <h3>Why Rent with LEASYT</h3>
@@ -432,15 +1067,17 @@ function Cart() {
                     <ul className="cart-trust-list">
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>Checkout does not submit a live booking</span>
+                        <span>Transparent daily rental pricing</span>
                       </li>
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>Rental charges are shown as a demo estimate</span>
+                        <span>Flexible 1 to 30 day rental durations</span>
                       </li>
                       <li>
                         <CheckCircle2 size={15} aria-hidden="true" />
-                        <span>Deposit collection and refunds are not processed</span>
+                        <span>
+                          Deposit collection and refunds are demo estimates only
+                        </span>
                       </li>
                     </ul>
                   </section>
@@ -457,8 +1094,15 @@ function Cart() {
                     </span>
                   </div>
 
-                  <form className="cart-coupon-form" onSubmit={handleApplyCoupon} noValidate>
-                    <label htmlFor="cart-coupon-input" className="cart-coupon-label">
+                  <form
+                    className="cart-coupon-form"
+                    onSubmit={handleApplyCoupon}
+                    noValidate
+                  >
+                    <label
+                      htmlFor="cart-coupon-input"
+                      className="cart-coupon-label"
+                    >
                       Have a promo code?
                     </label>
                     <div className="cart-coupon-row">
@@ -467,16 +1111,21 @@ function Cart() {
                         <input
                           id="cart-coupon-input"
                           type="text"
-                          placeholder="Try LEASYT10 or BLR150"
+                          placeholder="Enter promo code"
                           value={couponInput}
+                          disabled={isValidatingCoupon || isClearingCart}
                           onChange={(e) => {
                             setCouponInput(e.target.value);
                             if (couponError) setCouponError('');
                           }}
                         />
                       </div>
-                      <button type="submit" className="cart-coupon-apply-btn">
-                        Apply
+                      <button
+                        type="submit"
+                        className="cart-coupon-apply-btn"
+                        disabled={isValidatingCoupon || isClearingCart}
+                      >
+                        {isValidatingCoupon ? 'Applying...' : 'Apply'}
                       </button>
                     </div>
 
@@ -492,7 +1141,12 @@ function Cart() {
                         <div className="cart-coupon-applied-text">
                           <CheckCircle2 size={15} aria-hidden="true" />
                           <span>
-                            <strong>{appliedCoupon.code}</strong> ({appliedCoupon.label})
+                            <strong>{appliedCoupon.code}</strong> (
+                            {formatCouponBenefit(appliedCoupon)}
+                            {appliedCoupon.message
+                              ? ` — ${appliedCoupon.message}`
+                              : ''}
+                            )
                           </span>
                         </div>
                         <button
@@ -512,7 +1166,7 @@ function Cart() {
                       <span>{formatCurrency(rentalSubtotal)}</span>
                     </div>
 
-                    {discountAmount > 0 && (
+                    {discountAmount > 0 && appliedCoupon && (
                       <div className="cart-summary-row cart-summary-row--discount">
                         <span>Promo discount ({appliedCoupon.code})</span>
                         <span>−{formatCurrency(discountAmount)}</span>
@@ -520,7 +1174,7 @@ function Cart() {
                     )}
 
                     <div className="cart-summary-row">
-                      <span>Sample delivery fee</span>
+                      <span>Delivery fee (demo estimate)</span>
                       <span>
                         {deliveryFee === 0 ? (
                           <span className="cart-free-tag">FREE</span>
@@ -534,7 +1188,7 @@ function Cart() {
 
                     <div className="cart-summary-row cart-summary-row--deposit">
                       <div className="cart-deposit-label-group">
-                        <span>Sample security deposit estimate</span>
+                        <span>Security deposit estimate</span>
                         <span className="cart-refundable-pill">Demo</span>
                       </div>
                       <span>{formatCurrency(totalSecurityDeposit)}</span>
@@ -544,10 +1198,15 @@ function Cart() {
 
                     <div className="cart-summary-total-row">
                       <div>
-                        <span className="cart-total-label">Estimated total payable</span>
+                        <span className="cart-total-label">
+                          Estimated total payable
+                        </span>
                         <span className="cart-total-sublabel">
                           Includes a demo deposit estimate of{' '}
                           {formatCurrency(totalSecurityDeposit)}
+                          {deliveryFee > 0
+                            ? ` and demo delivery fee of ${formatCurrency(deliveryFee)}`
+                            : ''}
                         </span>
                       </div>
                       <strong className="cart-total-amount">
@@ -565,7 +1224,11 @@ function Cart() {
                     type="button"
                     className="cart-checkout-btn"
                     onClick={handleCheckout}
-                    disabled={invalidCartItems.length > 0}
+                    disabled={
+                      invalidCartItems.length > 0 ||
+                      hasPendingMutations ||
+                      isValidatingCoupon
+                    }
                   >
                     <span>Continue to Checkout</span>
                     <ArrowRight size={18} aria-hidden="true" />

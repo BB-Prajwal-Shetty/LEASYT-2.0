@@ -8,11 +8,11 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
-  CheckCircle2,
   ArrowRight,
   MapPin,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../services/api';
 import './Signup.css';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -34,7 +34,7 @@ function Signup() {
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const validateField = (name, value, currentData = formData) => {
@@ -127,8 +127,8 @@ function Signup() {
 
     setFormData(updatedData);
 
-    if (isSubmitted) {
-      setIsSubmitted(false);
+    if (authError) {
+      setAuthError('');
     }
 
     setErrors((prev) => {
@@ -171,26 +171,41 @@ function Signup() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
 
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
-      setIsSubmitted(false);
       return;
     }
 
     setErrors({});
     setAuthError('');
+    setIsSubmitting(true);
+
+    const fullName = formData.fullName.trim();
+    const email = formData.email.trim();
+    const phone = formData.phone.trim();
+    let accountCreated = false;
+
     try {
-      const email = formData.email.trim();
-      login({
-        name: formData.fullName.trim(),
-        email,
-        phone: formData.phone.trim(),
+      await apiRequest('/auth/register', {
+        method: 'POST',
+        body: {
+          full_name: fullName,
+          email,
+          password: formData.password,
+          phone,
+        },
       });
-      setIsSubmitted(true);
+      accountCreated = true;
+
+      await login(email, formData.password, false);
+
       const destination = location.state?.from;
       navigate(
         destination
@@ -202,9 +217,26 @@ function Signup() {
           : '/',
         { replace: true, state: destination?.state }
       );
-    } catch {
-      setIsSubmitted(false);
-      setAuthError('Unable to save your demo account on this device. Please try again.');
+    } catch (error) {
+      if (accountCreated) {
+        const detail =
+          error instanceof Error && error.message ? ` (${error.message})` : '';
+        setAuthError(
+          `Your account was created, but automatic sign-in failed${detail}. Please log in with your email and password.`
+        );
+      } else if (error?.status === 409) {
+        setAuthError(
+          error.message || 'An account with this email address already exists.'
+        );
+      } else {
+        setAuthError(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Unable to create your account right now. Please try again.'
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -226,25 +258,11 @@ function Signup() {
           <div className="signup-heading-group">
             <h1 className="signup-title">Create your account</h1>
             <p className="signup-subtitle">
-              Create a local demo profile to browse sample books, costumes,
-              jewellery, gadgets, and accessories.
+              Create your account to browse and rent books, costumes,
+              jewellery, gadgets, and accessories in Bengaluru.
             </p>
           </div>
 
-          <p className="signup-demo-notice">
-            Demo account only: passwords are checked for form validity but are
-            never saved or sent to a service. Your profile remains on this
-            device, and this demo session expires after 12 hours.
-          </p>
-
-          {isSubmitted && (
-            <div className="signup-success-banner" role="status">
-              <CheckCircle2 size={18} aria-hidden="true" />
-              <span>
-                Demo account created for <strong>{formData.fullName.trim()}</strong>.
-              </span>
-            </div>
-          )}
           {authError && (
             <p className="signup-error-text" role="alert">
               <AlertCircle size={14} aria-hidden="true" />
@@ -471,8 +489,13 @@ function Signup() {
               )}
             </div>
 
-            <button type="submit" className="signup-submit-btn">
-              <span>Create Account</span>
+            <button
+              type="submit"
+              className="signup-submit-btn"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
+            >
+              <span>{isSubmitting ? 'Creating account...' : 'Create Account'}</span>
               <ArrowRight size={18} aria-hidden="true" />
             </button>
           </form>

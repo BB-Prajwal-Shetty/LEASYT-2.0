@@ -60,6 +60,9 @@ def test_constructor_rejects_invalid_max_message_length(invalid_limit: Any) -> N
         "Do you have free delivery?",
         "What KYC or ID proof is required to rent?",
         "How does LEASYT work?",
+        "How is the security deposit handled?",
+        "How do refunds work?",
+        "What is the rental duration limit?",
     ],
 )
 def test_classifies_knowledge_queries(message: str) -> None:
@@ -79,6 +82,13 @@ def test_classifies_knowledge_queries(message: str) -> None:
         "I want to rent a royal sherwani",
         "Costumes available to rent",
         "Looking for mirrorless cameras",
+        "Find books for rent",
+        "Browse gadgets for rent",
+        "Show all gadgets for rent",
+        "Tell me books under 100",
+        "Tell me which books are under 100",
+        "Find books under ₹100/day",
+        "Show featured rentals",
     ],
 )
 def test_classifies_product_searches(message: str) -> None:
@@ -262,6 +272,8 @@ def test_whitespace_normalization_and_determinism() -> None:
         "What is the status of my order?",
         "When will my order be delivered?",
         "Do I have any active orders?",
+        "Tell me the status of my order.",
+        "Tell me my recent orders.",
     ],
 )
 def test_classifies_customer_order_queries(message: str) -> None:
@@ -283,6 +295,7 @@ def test_classifies_customer_order_queries(message: str) -> None:
         "Check my deposit payment status.",
         "Why is my payment still pending?",
         "Has my security deposit payment been received?",
+        "Tell me the status of my payment.",
     ],
 )
 def test_classifies_payment_status_queries(message: str) -> None:
@@ -305,6 +318,7 @@ def test_classifies_payment_status_queries(message: str) -> None:
         "Check my refund status.",
         "Did I receive my refund yet?",
         "What happened to my refund?",
+        "Tell me the status of my refund.",
     ],
 )
 def test_classifies_refund_status_queries(message: str) -> None:
@@ -326,6 +340,7 @@ def test_classifies_refund_status_queries(message: str) -> None:
         "Any update on my return request?",
         "What is my return request status?",
         "My extension request is still pending.",
+        "Tell me the status of my cancellation request.",
     ],
 )
 def test_classifies_customer_request_status_queries(message: str) -> None:
@@ -433,3 +448,47 @@ def test_whitespace_normalization_and_determinism_for_new_intents(
     assert all(result is expected_intent for result in results_classify)
     assert all(result is expected_intent for result in results_classify_intent)
     assert classify_intent(raw_message) is expected_intent
+
+
+@pytest.mark.parametrize(
+    ("message", "expected_intent"),
+    [
+        # Generic refund and security-deposit policy questions -> KNOWLEDGE_QUERY
+        ("How do refunds work?", AssistantIntent.KNOWLEDGE_QUERY),
+        ("How does the security deposit refund work?", AssistantIntent.KNOWLEDGE_QUERY),
+        ("When is a security deposit refunded?", AssistantIntent.KNOWLEDGE_QUERY),
+        ("How is a security deposit handled?", AssistantIntent.KNOWLEDGE_QUERY),
+        ("What does the sample security deposit mean?", AssistantIntent.KNOWLEDGE_QUERY),
+        ("How do I get my deposit back?", AssistantIntent.KNOWLEDGE_QUERY),
+        # Personal security-deposit and refund status questions -> REFUND_STATUS
+        ("Where is my security deposit?", AssistantIntent.REFUND_STATUS),
+        ("Has my security deposit been refunded?", AssistantIntent.REFUND_STATUS),
+        ("When will I get my security deposit back?", AssistantIntent.REFUND_STATUS),
+        ("When will my security deposit be refunded?", AssistantIntent.REFUND_STATUS),
+        ("My security deposit is still not refunded", AssistantIntent.REFUND_STATUS),
+        (
+            "Check security deposit refund for order ORD-20261226-AAA11101",
+            AssistantIntent.REFUND_STATUS,
+        ),
+        # Customer cancellation and order-referenced payment/request queries
+        ("Has my order been cancelled?", AssistantIntent.CUSTOMER_ORDER_QUERY),
+        ("Was my cancellation approved?", AssistantIntent.CUSTOMER_REQUEST_STATUS),
+        ("Is my cancellation pending?", AssistantIntent.CUSTOMER_REQUEST_STATUS),
+        (
+            "Check cancellation status for order ORD-20261226-AAA11101",
+            AssistantIntent.CUSTOMER_REQUEST_STATUS,
+        ),
+        (
+            "Check payment status for order ORD-20261226-AAA11101",
+            AssistantIntent.PAYMENT_STATUS,
+        ),
+    ],
+)
+def test_policy_vs_personal_deposit_refund_and_cancellation_intents(
+    message: str,
+    expected_intent: AssistantIntent,
+) -> None:
+    classifier = IntentClassifier()
+    assert classifier.classify(message) is expected_intent
+    assert classifier.classify_intent(message) is expected_intent
+    assert classify_intent(message) is expected_intent

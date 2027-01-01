@@ -17,13 +17,44 @@ const CATEGORY_ICONS = {
   accessories: Briefcase,
 };
 
+function selectProductImage(images) {
+  if (!Array.isArray(images)) {
+    return null;
+  }
+
+  const validImages = images.filter(
+    (img) => img && typeof img.image_url === 'string' && img.image_url.trim()
+  );
+
+  if (validImages.length === 0) {
+    return null;
+  }
+
+  return validImages.find((img) => img.is_primary) || validImages[0];
+}
+
 function ProductCard({ product }) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const FallbackIcon = CATEGORY_ICONS[product.category] || Briefcase;
+  const [failedUrl, setFailedUrl] = useState(null);
+
+  const categorySlug = product.category?.slug || '';
+  const categoryName = product.category?.name || '';
+  const FallbackIcon = CATEGORY_ICONS[categorySlug] || Briefcase;
+
+  const primaryImage = selectProductImage(product.images);
+  const imageUrl = primaryImage ? primaryImage.image_url.trim() : '';
+  const imageFailed = !imageUrl || failedUrl === imageUrl;
+
+  const rawPrice = product.daily_rental_price;
+  const parsedPrice =
+    typeof rawPrice === 'number'
+      ? rawPrice
+      : typeof rawPrice === 'string' && rawPrice.trim() !== ''
+        ? Number(rawPrice)
+        : NaN;
 
   return (
     <Link
-      to={`/products/${product.id}`}
+      to={`/products/${product.slug}`}
       className="leasyt-card"
       aria-label={`View details for ${product.name}`}
     >
@@ -31,32 +62,35 @@ function ProductCard({ product }) {
         {imageFailed ? (
           <div className="leasyt-card__fallback" aria-label={product.name}>
             <FallbackIcon size={32} strokeWidth={1.5} aria-hidden="true" />
-            <span>{product.categoryLabel}</span>
+            {categoryName && <span>{categoryName}</span>}
           </div>
         ) : (
           <img
-            src={product.image}
-            alt={product.name}
+            src={imageUrl}
+            alt={primaryImage.alt_text || product.name}
             className="leasyt-card__image"
             loading="lazy"
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedUrl(imageUrl)}
           />
         )}
       </div>
 
       <div className="leasyt-card__body">
-        <span className="leasyt-card__category">{product.categoryLabel}</span>
+        {categoryName && (
+          <span className="leasyt-card__category">{categoryName}</span>
+        )}
         <h3 className="leasyt-card__title">{product.name}</h3>
 
-        <div className="leasyt-card__footer">
-          <div className="leasyt-card__price">
-            <span className="leasyt-card__amount">
-              ₹{product.pricePerDay.toLocaleString('en-IN')}
-            </span>
-            <span className="leasyt-card__unit">/ day</span>
+        {Number.isFinite(parsedPrice) && (
+          <div className="leasyt-card__footer">
+            <div className="leasyt-card__price">
+              <span className="leasyt-card__amount">
+                ₹{parsedPrice.toLocaleString('en-IN')}
+              </span>
+              <span className="leasyt-card__unit">/ day</span>
+            </div>
           </div>
-          <span className="leasyt-card__availability">Demo listing</span>
-        </div>
+        )}
       </div>
     </Link>
   );

@@ -27,7 +27,7 @@ function Login() {
 
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const validateField = (name, value) => {
@@ -45,8 +45,8 @@ function Login() {
       if (!value) {
         return 'Password is required.';
       }
-      if (value.length < 6) {
-        return 'Password must be at least 6 characters.';
+      if (value.length < 8) {
+        return 'Password must be at least 8 characters.';
       }
     }
 
@@ -73,8 +73,8 @@ function Login() {
       [name]: fieldValue,
     }));
 
-    if (isSubmitted) {
-      setIsSubmitted(false);
+    if (authError) {
+      setAuthError('');
     }
 
     if (errors[name]) {
@@ -97,22 +97,25 @@ function Login() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
 
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
-      setIsSubmitted(false);
       return;
     }
 
     setErrors({});
     setAuthError('');
+    setIsSubmitting(true);
+
     try {
       const email = formData.email.trim();
-      login({ name: email, email }, formData.rememberMe);
-      setIsSubmitted(true);
+      await login(email, formData.password, formData.rememberMe);
       const destination = location.state?.from;
       navigate(
         destination
@@ -124,9 +127,14 @@ function Login() {
           : '/',
         { replace: true, state: destination?.state }
       );
-    } catch {
-      setIsSubmitted(false);
-      setAuthError('Unable to save your demo sign-in on this device. Please try again.');
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Unable to sign in right now. Please try again.';
+      setAuthError(message);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -148,27 +156,14 @@ function Login() {
           <div className="login-heading-group">
             <h1 className="login-title">Welcome back</h1>
             <p className="login-subtitle">
-              Sign in to view your local demo profile, cart, and saved orders.
+              Sign in to access your profile, cart, and rental orders.
             </p>
           </div>
 
-          <p className="login-demo-notice">
-            Demo sign-in only: credentials are not verified, and your password
-            is never saved or sent to a service. Sessions expire after 12 hours,
-            or 30 days when “Remember me” is selected.
-          </p>
           {location.state?.loggedOut && (
             <div className="login-success-banner" role="status">
               <CheckCircle2 size={18} aria-hidden="true" />
-              <span>You have signed out of your demo session.</span>
-            </div>
-          )}
-          {isSubmitted && (
-            <div className="login-success-banner" role="status">
-              <CheckCircle2 size={18} aria-hidden="true" />
-              <span>
-                Signed in for this demo as <strong>{formData.email.trim()}</strong>.
-              </span>
+              <span>You have signed out.</span>
             </div>
           )}
           {authError && (
@@ -270,8 +265,12 @@ function Login() {
               </Link>
             </div>
 
-            <button type="submit" className="login-submit-btn">
-              <span>Login</span>
+            <button
+              type="submit"
+              className="login-submit-btn"
+              disabled={isSubmitting}
+            >
+              <span>{isSubmitting ? 'Signing in...' : 'Login'}</span>
               <ArrowRight size={18} aria-hidden="true" />
             </button>
           </form>

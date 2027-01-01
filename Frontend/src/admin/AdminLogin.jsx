@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAdminSession } from './AdminSessionContext';
@@ -11,32 +11,80 @@ function getAdminDestination(from) {
 }
 
 function AdminLogin() {
-  const { session, startDemoSession } = useAdminSession();
+  const { admin, loading, login } = useAdminSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const isMountedRef = useRef(true);
+  const submitAbortRef = useRef(null);
 
   useEffect(() => {
-    if (session && !location.state?.from) {
-      navigate('/admin', { replace: true });
-    }
-  }, [location.state?.from, navigate, session]);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      submitAbortRef.current?.abort();
+      submitAbortRef.current = null;
+    };
+  }, []);
 
-  const handleSubmit = (event) => {
+  useEffect(() => {
+    if (!loading && admin) {
+      navigate(getAdminDestination(location.state?.from), { replace: true });
+    }
+  }, [loading, admin, location.state?.from, navigate]);
+
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isSubmitting || loading) {
+      return;
+    }
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Enter both your administrator email and password.');
+      return;
+    }
+
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+
     setError('');
+    setIsSubmitting(true);
 
     try {
-      startDemoSession(email);
+      await login(trimmedEmail, password, { signal: controller.signal });
+
+      if (!isMountedRef.current || controller.signal.aborted) {
+        return;
+      }
+
       navigate(getAdminDestination(location.state?.from), { replace: true });
     } catch (submitError) {
+      if (
+        !isMountedRef.current ||
+        controller.signal.aborted ||
+        submitError?.name === 'AbortError'
+      ) {
+        return;
+      }
+
       setError(
-        submitError instanceof Error
+        submitError instanceof Error && submitError.message
           ? submitError.message
-          : 'Unable to start the admin demo session.'
+          : 'Unable to sign in to the admin portal right now.'
       );
+    } finally {
+      if (submitAbortRef.current === controller) {
+        submitAbortRef.current = null;
+      }
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -51,19 +99,21 @@ function AdminLogin() {
           <ShieldCheck size={26} />
         </div>
         <p className="admin-eyebrow">LEASYT ADMIN</p>
-        <h1 id="admin-login-title">Admin demo sign in</h1>
+        <h1 id="admin-login-title">Admin sign in</h1>
         <p className="admin-login-intro">
-          Enter an email and password to open the local admin preview. No
-          credentials are verified, and the password is not saved.
+          Sign in with your administrator email and password to access the
+          LEASYT admin portal.
         </p>
-        <p className="admin-demo-notice" role="note">
-          Demo only — this sign-in does not provide production security or
-          connect to a backend.
-        </p>
+
+        {location.state?.sessionExpired && !error && (
+          <p className="admin-form-error" role="status">
+            Your administrator session has expired. Please sign in again.
+          </p>
+        )}
 
         <form className="admin-login-form" onSubmit={handleSubmit}>
           <div className="admin-field">
-            <label htmlFor="admin-email">Demo email</label>
+            <label htmlFor="admin-email">Email</label>
             <input
               id="admin-email"
               name="email"
@@ -71,18 +121,20 @@ function AdminLogin() {
               autoComplete="username"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              disabled={isSubmitting}
               required
             />
           </div>
           <div className="admin-field">
-            <label htmlFor="admin-password">Demo password</label>
+            <label htmlFor="admin-password">Password</label>
             <input
               id="admin-password"
               name="password"
               type="password"
-              autoComplete="off"
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              disabled={isSubmitting}
               required
             />
           </div>
@@ -91,13 +143,17 @@ function AdminLogin() {
               {error}
             </p>
           )}
-          <button className="admin-button admin-button--primary" type="submit">
-            Open demo portal
+          <button
+            className="admin-button admin-button--primary"
+            type="submit"
+            disabled={isSubmitting || loading}
+          >
+            {isSubmitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
         <p className="admin-login-footnote">
-          The demo session is stored in this browser tab and ends when you sign
-          out or close the tab.
+          Your admin session is stored in this browser tab and ends when you
+          sign out or close the tab.
         </p>
       </section>
     </main>

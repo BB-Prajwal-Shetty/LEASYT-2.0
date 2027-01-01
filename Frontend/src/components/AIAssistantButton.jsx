@@ -10,10 +10,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { PRODUCTS } from '../data/categoryData.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useAssistant } from '../assistant/AssistantContext.jsx';
-import { ASSISTANT_SERVICE_MODE } from '../assistant/assistantService.js';
-import { readCart } from '../utils/cart.js';
+import { fetchAssistantHealth } from '../assistant/assistantService.js';
 import AssistantProductCard from './AssistantProductCard.jsx';
 import mascot from '../assets/Jinjurli.webp';
 import './AIAssistantButton.css';
@@ -27,14 +26,21 @@ function formatTime(value) {
   });
 }
 
+function getAssistantModeLabel(healthState) {
+  if (!healthState || typeof healthState !== 'object') {
+    return 'LEASYT Assistant · Live Catalogue & Support';
+  }
+  if (healthState.status === 'disabled') {
+    return 'AI service disabled · Help Centre fallback';
+  }
+  if (healthState.ready === true) {
+    return 'Live assistant · catalogue, orders & AI policies';
+  }
+  return 'Live catalogue & orders · AI docs unavailable';
+}
+
 function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
-  const productsById = useMemo(
-    () => new Map(PRODUCTS.map((product) => [product.id, product])),
-    []
-  );
-  const products = (message.productIds || [])
-    .map((id) => productsById.get(id))
-    .filter(Boolean);
+  const products = Array.isArray(message.products) ? message.products : [];
 
   if (message.isWelcome) {
     return (
@@ -118,10 +124,8 @@ function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
           <div className="ai-product-list" aria-label="Recommended products">
             {products.map((product) => (
               <AssistantProductCard
-                key={product.id}
+                key={product.id || product.slug}
                 product={product}
-                estimateDays={message.estimateDays}
-                allowAddToCart={message.allowAddToCart}
               />
             ))}
           </div>
@@ -147,6 +151,7 @@ function AssistantMessage({ message, isLatest, onSuggestedPrompt, onRetry }) {
 
 function AIAssistantButton() {
   const location = useLocation();
+  const { user } = useAuth();
   const {
     messages,
     isOpen,
@@ -160,26 +165,93 @@ function AIAssistantButton() {
     minimizeAssistant,
   } = useAssistant();
   const [input, setInput] = useState('');
+  const [healthState, setHealthState] = useState(null);
+  const launcherFocusRafRef = useRef(null);
+  const wasRespondingRef = useRef(false);
   const launcherRef = useRef(null);
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const messagesRef = useRef(null);
   const bottomRef = useRef(null);
-  const currentProduct = useMemo(() => {
+
+  const currentProductSlug = useMemo(() => {
     const match = location.pathname.match(/^\/products\/([^/]+)$/);
     if (!match) return null;
-    return PRODUCTS.find((product) => product.id === decodeURIComponent(match[1])) || null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
   }, [location.pathname]);
 
   const getContext = () => ({
     route: location.pathname,
-    currentProduct,
-    cartItems: readCart([]),
+    currentProductSlug,
   });
 
   useEffect(() => {
-    if (isOpen) window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => {
+      if (launcherFocusRafRef.current !== null) {
+        window.cancelAnimationFrame(launcherFocusRafRef.current);
+        launcherFocusRafRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    fetchAssistantHealth({ signal: controller.signal })
+      .then((data) => {
+        if (!isActive || controller.signal.aborted) return;
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          setHealthState(data);
+        }
+      })
+      .catch(() => {
+        if (!isActive || controller.signal.aborted) return;
+        // Leave default mode label when health endpoint is unreachable.
+        setHealthState(null);
+      });
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+    if (launcherFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(launcherFocusRafRef.current);
+      launcherFocusRafRef.current = null;
+    }
+    const frameId = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isOpen]);
+
+  useEffect(() => {
+    const finishedResponding = wasRespondingRef.current && !isResponding;
+    wasRespondingRef.current = isResponding;
+    if (!isOpen || !finishedResponding) {
+      return undefined;
+    }
+    if (
+      document.activeElement &&
+      panelRef.current?.contains(document.activeElement)
+    ) {
+      return undefined;
+    }
+    const frameId = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frameId);
+  }, [isOpen, isResponding]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -190,16 +262,28 @@ function AIAssistantButton() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [isOpen, isResponding, messages]);
 
+  const scheduleLauncherFocus = () => {
+    if (launcherFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(launcherFocusRafRef.current);
+    }
+    launcherFocusRafRef.current = window.requestAnimationFrame(() => {
+      launcherFocusRafRef.current = null;
+      launcherRef.current?.focus();
+    });
+  };
+
   const submitMessage = (content) => {
     const message = (content ?? input).trim();
     if (!message || isResponding) return;
-    setInput('');
-    sendMessage(message, getContext());
+    const accepted = sendMessage(message, getContext());
+    if (accepted && content === undefined) {
+      setInput('');
+    }
   };
 
   const handleClose = () => {
     closeAssistant();
-    window.requestAnimationFrame(() => launcherRef.current?.focus());
+    scheduleLauncherFocus();
   };
 
   const handleClearConversation = () => {
@@ -209,7 +293,7 @@ function AIAssistantButton() {
 
   const handleMinimize = () => {
     minimizeAssistant();
-    window.requestAnimationFrame(() => launcherRef.current?.focus());
+    scheduleLauncherFocus();
   };
 
   const handlePanelKeyDown = (event) => {
@@ -226,7 +310,10 @@ function AIAssistantButton() {
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (!panelRef.current.contains(document.activeElement)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -277,9 +364,7 @@ function AIAssistantButton() {
                     Jinjurli
                   </h2>
                   <p id="ai-assistant-mode" className="ai-assistant-header__mode">
-                    {ASSISTANT_SERVICE_MODE === 'local'
-                      ? 'Local knowledge prototype · no LLM'
-                      : 'Backend configured · demo service'}
+                    {getAssistantModeLabel(healthState)}
                   </p>
                 </div>
               </div>
@@ -313,7 +398,11 @@ function AIAssistantButton() {
 
             <div className="ai-assistant-context">
               <Sparkles size={14} aria-hidden="true" />
-              <span>Grounded in LEASYT’s sample catalogue &amp; Help Centre</span>
+              <span>
+                {user
+                  ? 'Grounded in LEASYT’s catalogue, docs & your orders'
+                  : 'Grounded in LEASYT’s active catalogue & Help Centre'}
+              </span>
             </div>
 
             <div
@@ -362,7 +451,11 @@ function AIAssistantButton() {
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={handleComposerKeyDown}
-                  placeholder="Ask about products, rental costs, or policies…"
+                  placeholder={
+                    user
+                      ? 'Ask about products, policies, or your orders…'
+                      : 'Ask about products, daily rates, or policies…'
+                  }
                   aria-label="Message Jinjurli"
                   disabled={isResponding}
                 />

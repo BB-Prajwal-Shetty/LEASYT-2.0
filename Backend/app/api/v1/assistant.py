@@ -163,10 +163,15 @@ _REQUEST_TYPE_PATTERNS: tuple[tuple[re.Pattern[str], CustomerRequestType], ...] 
 )
 
 _SEARCH_PREFIX_PATTERN = re.compile(
-    r"^(?:can\s+you\s+|could\s+you\s+|please\s+)?"
-    r"(?:search(?:\s+for)?|browse|list|show\s+me|show|display|find|"
-    r"look\s+for|looking\s+for|do\s+you\s+have|have\s+you\s+got|got\s+any|"
-    r"are\s+there\s+any|i(?:\s+(?:want|need|would\s+like)|'d\s+like)\s+to\s+rent)\s*",
+    r"^(?:(?:can|could|would)\s+you\s+|please\s+|kindly\s+|help\s+me\s+)*"
+    r"(?:"
+    r"i(?:\s+(?:want|need|would\s+like)|'d\s+like)\s+to\s+"
+    r"(?:rent|search(?:\s+for)?|browse|list|show(?:\s+me)?|display|find(?:\s+me)?|look\s+for)"
+    r"|search(?:\s+for)?|browse|list|show(?:\s+me)?|display|find(?:\s+me)?|"
+    r"tell\s+me|(?:i(?:'m|\s+am)\s+)?(?:look\s+for|looking\s+for)|"
+    r"do\s+you\s+have|have\s+you\s+got|got\s+any|are\s+there\s+any|"
+    r"what|which"
+    r")(?:\s+|$)",
     re.IGNORECASE,
 )
 _RECOMMENDATION_PREFIX_PATTERN = re.compile(
@@ -185,7 +190,10 @@ _RECOMMENDATION_SUFFIX_PATTERN = re.compile(
     r"should\s+i\s+(?:rent|get|pick|choose))\b",
     re.IGNORECASE,
 )
-_SEARCH_LEADING_ARTICLES_PATTERN = re.compile(r"^(?:a|an|the|some|any|all)\s+", re.IGNORECASE)
+_SEARCH_LEADING_ARTICLES_PATTERN = re.compile(
+    r"^(?:a|an|the|some|any|all|available)\s+",
+    re.IGNORECASE,
+)
 _SEARCH_LEADING_CONNECTORS_PATTERN = re.compile(
     r"^(?:in|from|with|and|for|to|of|at|least)\s+",
     re.IGNORECASE,
@@ -195,7 +203,9 @@ _SEARCH_TRAILING_CONNECTORS_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _SEARCH_SUFFIX_PATTERN = re.compile(
-    r"\s+(?:available\s+(?:for|to)\s+rent|(?:for|to)\s+rent|available)$",
+    r"(?:^|\s+)(?:do\s+you\s+have|have\s+you\s+got|can\s+i\s+rent|"
+    r"(?:are\s+)?available\s+(?:for|to)\s+rent|(?:are\s+)?(?:for|to)\s+rent|"
+    r"(?:are\s+)?available|please|kindly)$",
     re.IGNORECASE,
 )
 _GENERIC_SEARCH_TERMS: frozenset[str] = frozenset(
@@ -206,11 +216,25 @@ _GENERIC_SEARCH_TERMS: frozenset[str] = frozenset(
         "items",
         "rental",
         "rentals",
+        "rent",
+        "available",
         "catalogue",
         "catalog",
         "all",
+        "any",
+        "some",
         "ones",
         "options",
+        "in",
+        "from",
+        "with",
+        "and",
+        "for",
+        "to",
+        "of",
+        "at",
+        "is",
+        "are",
     }
 )
 
@@ -238,31 +262,31 @@ _IN_STOCK_PATTERN = re.compile(
 _PRICE_RANGE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(?:(?:with\s+)?(?:a\s+)?(?:daily\s+)?(?:rental\s+)?price\s+|costing\s+|rent\s+)?"
-        r"between\s+(?:inr|rs\.?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)\s+and\s+"
-        r"(?:inr|rs\.?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
-        r"(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?\b",
+        r"between\s+(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)\s+and\s+"
+        r"(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
+        r"(?:\s*(?:rupees?|rs\.?|inr))?(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?(?!\w)",
         re.IGNORECASE,
     ),
     re.compile(
         r"\b(?:(?:with\s+)?(?:a\s+)?(?:daily\s+)?(?:rental\s+)?price\s+|costing\s+|rent\s+)?"
-        r"from\s+(?:inr|rs\.?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)\s+to\s+"
-        r"(?:inr|rs\.?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
-        r"(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?\b",
+        r"from\s+(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)\s+to\s+"
+        r"(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
+        r"(?:\s*(?:rupees?|rs\.?|inr))?(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?(?!\w)",
         re.IGNORECASE,
     ),
 )
 _MAX_PRICE_PATTERN = re.compile(
     r"\b(?:(?:with\s+)?(?:a\s+)?(?:daily\s+)?(?:rental\s+)?price\s+|costing\s+)?"
     r"(?:under|below|less\s+than|at\s+most|up\s+to|upto|max(?:imum)?(?:\s+daily)?(?:\s+(?:rental\s+)?price)?(?:\s+of)?)\s+"
-    r"(?:inr|rs\.?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
-    r"(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?\b",
+    r"(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<max>-?\d+(?:\.\d{1,2})?)"
+    r"(?:\s*(?:rupees?|rs\.?|inr))?(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?(?!\w)",
     re.IGNORECASE,
 )
 _MIN_PRICE_PATTERN = re.compile(
     r"\b(?:(?:with\s+)?(?:a\s+)?(?:daily\s+)?(?:rental\s+)?price\s+|costing\s+)?"
     r"(?:above|over|more\s+than|at\s+least|starting\s+(?:at|from)|min(?:imum)?(?:\s+daily)?(?:\s+(?:rental\s+)?price)?(?:\s+of)?)\s+"
-    r"(?:inr|rs\.?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)"
-    r"(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?\b",
+    r"(?:inr|rs\.?|rupees?|\u20b9)?\s*(?P<min>-?\d+(?:\.\d{1,2})?)"
+    r"(?:\s*(?:rupees?|rs\.?|inr))?(?:\s*(?:/\s*day|per\s+day|a\s+day|daily))?(?!\w)",
     re.IGNORECASE,
 )
 _FEATURED_PATTERN = re.compile(r"\b(?:featured|highlighted|spotlight)\b", re.IGNORECASE)
@@ -531,15 +555,15 @@ def _extract_category_filter(
 
 def _clean_residual_search_query(text: str) -> str | None:
     cleaned = text.strip().rstrip("?.! ")
-    cleaned = _SEARCH_PREFIX_PATTERN.sub("", cleaned).strip()
-    cleaned = _SEARCH_LEADING_ARTICLES_PATTERN.sub("", cleaned).strip()
-    cleaned = _SEARCH_SUFFIX_PATTERN.sub("", cleaned).strip(" .?!,;:")
 
     previous = None
     while cleaned and cleaned != previous:
         previous = cleaned
-        cleaned = _SEARCH_LEADING_CONNECTORS_PATTERN.sub("", cleaned).strip()
-        cleaned = _SEARCH_LEADING_ARTICLES_PATTERN.sub("", cleaned).strip()
+        cleaned = _SEARCH_PREFIX_PATTERN.sub("", cleaned).strip(" .?!,;:")
+        cleaned = _SEARCH_LEADING_ARTICLES_PATTERN.sub("", cleaned).strip(" .?!,;:")
+        # Strip trailing instruction phrases (e.g. "for rent", "available") before peeling leading connectors.
+        cleaned = _SEARCH_SUFFIX_PATTERN.sub("", cleaned).strip(" .?!,;:")
+        cleaned = _SEARCH_LEADING_CONNECTORS_PATTERN.sub("", cleaned).strip(" .?!,;:")
         cleaned = _SEARCH_TRAILING_CONNECTORS_PATTERN.sub("", cleaned).strip(" .?!,;:")
 
     if not cleaned or cleaned.lower() in _GENERIC_SEARCH_TERMS:
@@ -673,6 +697,58 @@ def _lookup_verified_product(
     return None
 
 
+_SINGULARIZATION_EXCEPTIONS: frozenset[str] = frozenset(
+    {
+        "always",
+        "canvas",
+        "chaos",
+        "economics",
+        "ethics",
+        "hers",
+        "his",
+        "lens",
+        "mathematics",
+        "news",
+        "ours",
+        "perhaps",
+        "physics",
+        "politics",
+        "series",
+        "sometimes",
+        "species",
+        "theirs",
+        "this",
+        "yours",
+    }
+)
+
+
+def _singularize_search_query(query: str | None) -> str | None:
+    """Return a conservative singular fallback for the final search word."""
+    if not query:
+        return None
+
+    prefix, separator, word = query.rpartition(" ")
+    word = word if separator else query
+    lower_word = word.lower()
+
+    if len(word) <= 3 or lower_word in _SINGULARIZATION_EXCEPTIONS:
+        return None
+
+    if lower_word == "lenses":
+        singular = word[:-2]
+    elif lower_word.endswith("ies") and len(word) > 4:
+        singular = word[:-3] + "y"
+    elif lower_word.endswith(("ches", "shes", "xes", "zes", "sses")):
+        singular = word[:-2]
+    elif lower_word.endswith("s") and not lower_word.endswith(("ss", "us", "is")):
+        singular = word[:-1]
+    else:
+        return None
+
+    return f"{prefix} {singular}" if separator else singular
+
+
 def _handle_product_search(
     message: str,
     catalogue_service: CatalogueService,
@@ -687,12 +763,38 @@ def _handle_product_search(
         min_available_quantity=filters.min_available_quantity,
         is_featured=filters.is_featured,
     )
+    if not products and filters.query:
+        singular_query = _singularize_search_query(filters.query)
+        if singular_query and singular_query != filters.query:
+            products = catalogue_service.search_products(
+                query=singular_query,
+                category_slug=filters.category_slug,
+                min_daily_price=filters.min_daily_price,
+                max_daily_price=filters.max_daily_price,
+                min_available_quantity=filters.min_available_quantity,
+                is_featured=filters.is_featured,
+            )
+
     if not products:
-        return AssistantTurnResponse(
-            answer=(
+        only_featured_filter = (
+            filters.is_featured is True
+            and filters.query is None
+            and filters.category_slug is None
+            and filters.min_daily_price is None
+            and filters.max_daily_price is None
+            and filters.min_available_quantity is None
+        )
+        answer = (
+            "There are no featured products marked in our active catalogue right now. "
+            "Please try searching by category, product name, or daily price range."
+            if only_featured_filter
+            else (
                 "I could not find any matching active products in our catalogue right now. "
                 "Please try searching with a different product name, category, or filter range."
-            ),
+            )
+        )
+        return AssistantTurnResponse(
+            answer=answer,
             sources=[],
             products=[],
             grounded=False,

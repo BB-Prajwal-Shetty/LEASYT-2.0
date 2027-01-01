@@ -659,3 +659,133 @@ async def test_end_to_end_error_handling_security_and_health_protections(
             json={"message": "Show me gadgets under 700 with at least 1 available"},
         )
         assert disabled.status_code == 503
+
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_empty_kb_knowledge_query_returns_no_evidence_without_ollama(
+    e2e_env: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    empty_settings = AISettings(
+        _env_file=None,
+        AI_ENABLED=True,
+        AI_KB_DIR=str(tmp_path / "empty_kb"),
+        AI_VECTOR_STORE_DIR=str(tmp_path / "empty_vs"),
+    )
+    empty_settings.resolve_kb_dir().mkdir(parents=True, exist_ok=True)
+    ollama = MockOllamaClient(empty_settings, reachable=False)
+    embedder = MockEmbeddingService(empty_settings)
+    store = SQLiteVectorStore(empty_settings)
+    rag = RAGService(empty_settings, ollama, embedder, store)
+
+    app.dependency_overrides[get_ai_settings_dep] = lambda: empty_settings
+    app.dependency_overrides[get_rag_service] = lambda: rag
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        resp = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "What is your cancellation policy?"},
+        )
+
+    assert resp.status_code == 200
+    body = _assert_customer_safe_payload(resp)
+    assert body["intent"] == AssistantIntent.KNOWLEDGE_QUERY
+    assert body["status"] == "no_evidence"
+    assert body["grounded"] is False
+    assert body["sources"] == []
+    assert ollama.chat_calls == []
+    assert embedder.query_calls == []
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_natural_language_search_queries_and_featured_bypass_rag(
+    e2e_env: dict[str, Any],
+) -> None:
+    db_session: Session = e2e_env["db_session"]
+    ollama: MockOllamaClient = e2e_env["ollama"]
+    embedder: MockEmbeddingService = e2e_env["embedder"]
+
+    active_books = Category(name="Reading", slug="reading", is_active=True, display_order=4)
+    active_costumes = Category(name="Costumes", slug="costumes", is_active=True, display_order=5)
+    db_session.add_all([active_books, active_costumes])
+    db_session.flush()
+
+    novel = Product(
+        category=active_books,
+        name="Atomic Habits Book",
+        slug="atomic-habits-book",
+        sku="SECRET-SKU-READ-01",
+        description="Habit building paperback.",
+        daily_rental_price=Decimal("35.00"),
+        security_deposit=Decimal("300.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    expensive_guide = Product(
+        category=active_costumes,
+        name="Royal Sherwani",
+        slug="royal-sherwani",
+        sku="SECRET-SKU-COST-01",
+        description="Wedding sherwani.",
+        daily_rental_price=Decimal("950.00"),
+        security_deposit=Decimal("1200.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    db_session.add_all([novel, expensive_guide])
+    db_session.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as client:
+        browse_gadgets = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Browse gadgets for rent"},
+        )
+        show_all_gadgets = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Show all gadgets for rent"},
+        )
+        tell_me_costumes = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Tell me costumes under 1000"},
+        )
+        reading_budget = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Find reading under ₹100/day"},
+        )
+        featured = await client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Show featured rentals"},
+        )
+
+    for resp, expected_slugs in (
+        (
+            browse_gadgets,
+            ["canon-eos-r50-camera", "out-of-stock-drone", "sony-zv-e10-camera"],
+        ),
+        (
+            show_all_gadgets,
+            ["canon-eos-r50-camera", "out-of-stock-drone", "sony-zv-e10-camera"],
+        ),
+        (tell_me_costumes, ["royal-sherwani"]),
+        (reading_budget, ["atomic-habits-book"]),
+        (
+            featured,
+            ["canon-eos-r50-camera", "kundan-temple-necklace", "out-of-stock-drone"],
+        ),
+    ):
+        assert resp.status_code == 200
+        body = _assert_customer_safe_payload(resp)
+        assert body["intent"] == AssistantIntent.PRODUCT_SEARCH
+        assert body["status"] == "ok"
+        assert body["grounded"] is True
+        assert [p["slug"] for p in body["products"]] == expected_slugs
+
+    assert ollama.chat_calls == []
+    assert embedder.query_calls == []

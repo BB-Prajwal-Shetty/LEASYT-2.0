@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+import logging
 import secrets
 
 from fastapi import HTTPException, status
@@ -26,6 +27,7 @@ from app.models import (
     User,
     UserAddress,
 )
+from app.services.admin_notification_service import create_new_order_notifications
 from app.services.reservation_service import (
     DuplicateReservationError,
     InsufficientAvailabilityError,
@@ -510,6 +512,7 @@ def create_order(
             db.add(payment)
 
         cart.status = CartStatus.CONVERTED
+        create_new_order_notifications(db, order=order)
 
         db.commit()
     except HTTPException:
@@ -557,6 +560,10 @@ def create_order(
             detail="Order could not be placed due to a data conflict.",
         ) from exc
     except SQLAlchemyError as exc:
+        logging.getLogger(__name__).exception(
+            "Database error while creating order (exception_type=%s)",
+            type(exc).__name__,
+        )
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

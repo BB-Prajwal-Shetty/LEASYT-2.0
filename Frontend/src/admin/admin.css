@@ -1881,3 +1881,325 @@
     transition: none;
   }
 }
+
+/* Admin notification centre */
+.admin-notification-bell {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.admin-notification-bell__trigger {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #e6eaee;
+  border-radius: 10px;
+  color: #394b59;
+  background: var(--color-white);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.admin-notification-bell__trigger:hover {
+  background: #f5f8f8;
+  border-color: #cbd8dc;
+}
+
+.admin-notification-bell__badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--color-white);
+  border-radius: 999px;
+  color: #fff;
+  background: #d94848;
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-notification-panel {
+  position: absolute;
+  z-index: 100;
+  top: calc(100% + 13px);
+  right: 0;
+  width: min(390px, calc(100vw - 28px));
+  overflow: hidden;
+  border: 1px solid #e3e9ed;
+  border-radius: 13px;
+  background: var(--color-white);
+  box-shadow: 0 14px 40px rgba(13, 27, 42, 0.16);
+}
+
+.admin-notification-panel__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 18px 14px;
+  border-bottom: 1px solid #edf0f2;
+}
+
+.admin-notification-panel__header h2 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.admin-notification-panel__header p {
+  margin: 4px 0 0;
+  color: #75818a;
+  font-size: 0.77rem;
+}
+
+.admin-notification-panel__close {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  color: #66737c;
+  background: transparent;
+  cursor: pointer;
+}
+
+.admin-notification-panel__close:hover {
+  background: #f0f3f5;
+}
+
+.admin-notification-panel__list {
+  max-height: 390px;
+  overflow-y: auto;
+}
+
+.admin-notification-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px 17px;
+  border: 0;
+  border-bottom: 1px solid #f0f2f4;
+  color: inherit;
+  background: var(--color-white);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.admin-notification-item:hover {
+  background: #f7f9fa;
+}
+
+.admin-notification-item.is-unread {
+  background: #f2f8f7;
+}
+
+.admin-notification-item__indicator {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.admin-notification-item.is-unread .admin-notification-item__indicator {
+  background: #2a9d8f;
+}
+
+.admin-notification-item__content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin-notification-item__content strong {
+  color: var(--color-navy);
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+.admin-notification-item__content > span {
+  color: #596873;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.admin-notification-item__content time {
+  color: #87929a;
+  font-size: 0.71rem;
+}
+
+.admin-notification-panel__empty {
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: #87929a;
+  text-align: center;
+}
+
+.admin-notification-panel__empty p {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.admin-notification-panel__empty span {
+  font-size: 0.76rem;
+}
+
+.admin-notification-panel__error {
+  margin: 0;
+  padding: 10px 16px;
+  color: #a33b35;
+  background: #fff3f1;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.admin-notification-panel__footer {
+  padding: 10px 16px;
+  border-top: 1px solid #edf0f2;
+  color: #87929a;
+  font-size: 0.69rem;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .admin-notification-panel {
+    position: fixed;
+    top: 70px;
+    right: 12px;
+    width: calc(100vw - 24px);
+  }
+}
+
+/* Automatic new-order toast */
+.admin-order-toast {
+  position: fixed;
+  z-index: 1200;
+  top: 88px;
+  right: 24px;
+  width: min(390px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #dce9e7;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 14px 42px rgba(13, 27, 42, 0.2);
+  animation: admin-toast-enter 0.25s ease-out;
+}
+
+.admin-order-toast__icon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  color: #187c70;
+  background: #e8f5f2;
+}
+
+.admin-order-toast__content {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-order-toast__eyebrow {
+  color: #187c70;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.admin-order-toast__content strong {
+  color: var(--color-navy);
+  font-size: 0.9rem;
+}
+
+.admin-order-toast__content > span:not(.admin-order-toast__eyebrow):not(.admin-order-toast__action) {
+  color: #596873;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.admin-order-toast__action {
+  margin-top: 4px;
+  color: #187c70;
+  font-size: 0.77rem;
+  font-weight: 700;
+}
+
+.admin-order-toast__dismiss {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  color: #66737c;
+  background: transparent;
+  cursor: pointer;
+}
+
+.admin-order-toast__dismiss:hover {
+  background: #f0f3f5;
+}
+
+@keyframes admin-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-order-toast {
+    top: 76px;
+    right: 12px;
+    width: calc(100vw - 24px);
+  }
+}

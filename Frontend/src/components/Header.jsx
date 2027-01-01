@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { CATEGORY_LIST, PRODUCTS } from '../data/categoryData';
+import { apiRequest } from '../services/api';
 import { CART_CHANGE_EVENT, readCart } from '../utils/cart';
 import {
   Search,
@@ -15,6 +15,7 @@ import {
   Gem,
   Smartphone,
   Watch,
+  Tag,
 } from 'lucide-react';
 import './Header.css';
 
@@ -25,11 +26,6 @@ const categoryIcons = {
   gadgets: Smartphone,
   accessories: Watch,
 };
-const categories = CATEGORY_LIST.map((category) => ({
-  name: category.name,
-  icon: categoryIcons[category.slug],
-  path: `/categories/${category.slug}`,
-}));
 
 function getCartItemCount() {
   return readCart([]).reduce(
@@ -47,6 +43,10 @@ function Header() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [cartCount, setCartCount] = useState(getCartItemCount);
+  const [backendCategories, setBackendCategories] = useState([]);
+  const [backendProducts, setBackendProducts] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState(false);
   const categoryTriggerRef = useRef(null);
   const categoryMenuRef = useRef(null);
   const mobileSearchInputRef = useRef(null);
@@ -60,6 +60,106 @@ function Header() {
       window.removeEventListener('storage', updateCartCount);
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let isActive = true;
+
+    async function loadHeaderCatalogue() {
+      setCategoriesLoading(true);
+      setCategoriesError(false);
+
+      const [categoriesResult, productsResult] = await Promise.allSettled([
+        apiRequest('/categories', { signal: controller.signal }),
+        apiRequest('/products?skip=0&limit=100', { signal: controller.signal }),
+      ]);
+
+      if (!isActive || controller.signal.aborted) {
+        return;
+      }
+
+      if (
+        categoriesResult.status === 'fulfilled' &&
+        Array.isArray(categoriesResult.value)
+      ) {
+        const validCategories = categoriesResult.value.filter(
+          (item) =>
+            item &&
+            typeof item.slug === 'string' &&
+            item.slug.trim() !== '' &&
+            typeof item.name === 'string' &&
+            item.name.trim() !== ''
+        );
+        setBackendCategories(validCategories);
+        setCategoriesError(false);
+      } else {
+        setBackendCategories([]);
+        setCategoriesError(true);
+      }
+
+      if (
+        productsResult.status === 'fulfilled' &&
+        Array.isArray(productsResult.value?.items)
+      ) {
+        const validProducts = productsResult.value.items.filter(
+          (item) =>
+            item && typeof item.name === 'string' && item.name.trim() !== ''
+        );
+        setBackendProducts(validProducts);
+      } else {
+        setBackendProducts([]);
+      }
+
+      setCategoriesLoading(false);
+    }
+
+    loadHeaderCatalogue();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, []);
+
+  const categories = useMemo(
+    () =>
+      backendCategories.map((category) => {
+        const slug = category.slug.trim();
+        return {
+          id: category.id ?? slug,
+          name: category.name.trim(),
+          icon: categoryIcons[slug] || Tag,
+          path: `/categories/${encodeURIComponent(slug)}`,
+        };
+      }),
+    [backendCategories]
+  );
+
+  const searchSuggestions = useMemo(() => {
+    const seen = new Set();
+    const suggestions = [];
+
+    const addSuggestion = (rawValue) => {
+      if (typeof rawValue !== 'string') {
+        return;
+      }
+      const value = rawValue.trim();
+      if (!value) {
+        return;
+      }
+      const normalized = value.toLowerCase();
+      if (seen.has(normalized)) {
+        return;
+      }
+      seen.add(normalized);
+      suggestions.push(value);
+    };
+
+    backendCategories.forEach((category) => addSuggestion(category.name));
+    backendProducts.forEach((product) => addSuggestion(product.name));
+
+    return suggestions;
+  }, [backendCategories, backendProducts]);
 
   const toggleMobileMenu = () => {
     setMobileMenuOpen(!mobileMenuOpen);
@@ -108,6 +208,12 @@ function Header() {
     });
   };
 
+  const categoryStatusMessage = categoriesLoading
+    ? 'Loading categories...'
+    : categoriesError
+      ? 'Unable to load categories'
+      : 'No categories available';
+
   return (
     <header className="header">
       <div className="header-inner container">
@@ -155,17 +261,23 @@ function Header() {
                 id="header-category-menu"
                 className="dropdown-menu"
               >
-                {categories.map((cat) => (
-                  <Link
-                    key={cat.name}
-                    to={cat.path}
-                    className="dropdown-item"
-                    onClick={() => setCategoriesOpen(false)}
-                  >
-                    <cat.icon size={18} />
-                    {cat.name}
-                  </Link>
-                ))}
+                {categories.length > 0 ? (
+                  categories.map((cat) => (
+                    <Link
+                      key={cat.id}
+                      to={cat.path}
+                      className="dropdown-item"
+                      onClick={() => setCategoriesOpen(false)}
+                    >
+                      <cat.icon size={18} />
+                      {cat.name}
+                    </Link>
+                  ))
+                ) : (
+                  <span className="dropdown-item" role="status">
+                    {categoryStatusMessage}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -295,17 +407,23 @@ function Header() {
               </button>
               {categoriesOpen && (
                 <div className="mobile-categories" id="header-mobile-categories">
-                  {categories.map((cat) => (
-                    <Link
-                      key={cat.name}
-                      to={cat.path}
-                      className="mobile-category-item"
-                      onClick={() => setMobileMenuOpen(false)}
-                    >
-                      <cat.icon size={18} />
-                      {cat.name}
-                    </Link>
-                  ))}
+                  {categories.length > 0 ? (
+                    categories.map((cat) => (
+                      <Link
+                        key={cat.id}
+                        to={cat.path}
+                        className="mobile-category-item"
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        <cat.icon size={18} />
+                        {cat.name}
+                      </Link>
+                    ))
+                  ) : (
+                    <span className="mobile-category-item" role="status">
+                      {categoryStatusMessage}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -365,11 +483,8 @@ function Header() {
         </div>
       )}
       <datalist id="header-search-suggestions">
-        {CATEGORY_LIST.map((category) => (
-          <option key={category.slug} value={category.name} />
-        ))}
-        {PRODUCTS.map((product) => (
-          <option key={product.id} value={product.name} />
+        {searchSuggestions.map((suggestion) => (
+          <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
     </header>

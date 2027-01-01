@@ -382,6 +382,36 @@ def test_list_products_search_description(
     assert [item["id"] for item in data["items"]] == [purifier.id]
 
 
+def test_list_products_search_matches_active_category_only(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    gadgets = _create_category(db_session, name="Gadgets", slug="gadgets", is_active=True)
+    archived = _create_category(db_session, name="Archived Books", slug="archived-books", is_active=False)
+
+    camera = _create_product(
+        db_session,
+        category=gadgets,
+        name="Mirrorless Kit",
+        slug="mirrorless-kit",
+        sku="GAD-CAM-001",
+    )
+    _create_product(
+        db_session,
+        category=archived,
+        name="Hidden Gadget Book",
+        slug="hidden-gadget-book",
+        sku="ARC-BK-001",
+    )
+
+    response = client.get(PRODUCTS_PREFIX, params={"search": "gadgets"})
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert [item["id"] for item in data["items"]] == [camera.id]
+
+
 def test_list_products_filter_featured(
     client: TestClient,
     db_session: Session,

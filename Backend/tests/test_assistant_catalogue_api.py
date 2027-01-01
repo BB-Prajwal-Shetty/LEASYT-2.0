@@ -301,9 +301,21 @@ async def test_product_search_returns_customer_safe_catalogue_results_without_ra
                 "/api/v1/assistant/turn",
                 json={"message": "Show me camera for rent"},
             )
+            plural_resp = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Show me cameras available for rent"},
+            )
 
         assert resp.status_code == 200
         body = resp.json()
+        assert plural_resp.status_code == 200
+        plural_body = plural_resp.json()
+        assert plural_body["status"] == "ok"
+        assert plural_body["grounded"] is True
+        assert [p["slug"] for p in plural_body["products"]] == [
+            "canon-eos-dslr-camera",
+            "sony-alpha-camera",
+        ]
         assert body["status"] == "ok"
         assert body["grounded"] is True
         assert body["model"] is None
@@ -672,5 +684,206 @@ async def test_rate_limit_validation_size_limit_and_disabled_behavior_preserved(
                 json={"message": "Show me camera for rent"},
             )
             assert disabled_resp.status_code == 503
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_product_search_handles_rent_suffixes_tell_me_prefix_price_units_and_featured(
+    tmp_path: Path,
+    db_session: Session,
+) -> None:
+    seeded = _seed_catalogue(db_session)
+    books = db_session.query(Category).filter(Category.slug == "books").one()
+    books.is_active = True
+    db_session.flush()
+
+    clean_code = Product(
+        category=books,
+        name="Clean Code",
+        slug="clean-code",
+        sku="SECRET-SKU-BK-10",
+        description="Agile software craftsmanship.",
+        daily_rental_price=Decimal("85.00"),
+        security_deposit=Decimal("300.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    ddia = Product(
+        category=books,
+        name="Designing Data-Intensive Applications",
+        slug="designing-data-intensive-applications",
+        sku="SECRET-SKU-BK-11",
+        description="Distributed systems architecture.",
+        daily_rental_price=Decimal("120.00"),
+        security_deposit=Decimal("300.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    db_session.add_all([clean_code, ddia])
+    db_session.commit()
+
+    _, rag_stub = _configure_overrides(tmp_path, db_session)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            find_books = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Find books for rent"},
+            )
+            browse_gadgets = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Browse gadgets for rent"},
+            )
+            show_all_gadgets = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Show all gadgets for rent"},
+            )
+            tell_me_books = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Tell me books under 100"},
+            )
+            tell_me_which_books = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Tell me which books are under 100"},
+            )
+            books_rupees_day = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Find books under ₹100/day"},
+            )
+            featured_present = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Show featured rentals"},
+            )
+
+            for resp, expected_slugs in (
+                (
+                    find_books,
+                    [
+                        "clean-code",
+                        "designing-data-intensive-applications",
+                        "hidden-camera-guide",
+                    ],
+                ),
+                (browse_gadgets, ["canon-eos-dslr-camera", "sony-alpha-camera"]),
+                (show_all_gadgets, ["canon-eos-dslr-camera", "sony-alpha-camera"]),
+                (tell_me_books, ["clean-code", "hidden-camera-guide"]),
+                (tell_me_which_books, ["clean-code", "hidden-camera-guide"]),
+                (books_rupees_day, ["clean-code", "hidden-camera-guide"]),
+                (featured_present, ["canon-eos-dslr-camera"]),
+            ):
+                assert resp.status_code == 200
+                body = resp.json()
+                assert body["intent"] == AssistantIntent.PRODUCT_SEARCH
+                assert body["status"] == "ok"
+                assert body["grounded"] is True
+                assert [p["slug"] for p in body["products"]] == expected_slugs
+
+            # When no active products are marked featured, return an honest no_results response
+            seeded["camera"].is_featured = False
+            db_session.commit()
+
+            featured_empty = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Show featured rentals"},
+            )
+            assert featured_empty.status_code == 200
+            empty_body = featured_empty.json()
+            assert empty_body["intent"] == AssistantIntent.PRODUCT_SEARCH
+            assert empty_body["status"] == "no_results"
+            assert empty_body["grounded"] is False
+            assert empty_body["products"] == []
+            assert "featured" in empty_body["answer"].lower()
+            assert len(rag_stub.calls) == 0
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_singularize_search_query_preserves_non_plural_words_and_fixes_lenses() -> None:
+    from app.api.v1.assistant import _singularize_search_query
+
+    assert _singularize_search_query("news") is None
+    assert _singularize_search_query("tech news") is None
+    assert _singularize_search_query("lens") is None
+    assert _singularize_search_query("camera lens") is None
+    assert _singularize_search_query("canvas") is None
+    assert _singularize_search_query("series") is None
+    assert _singularize_search_query("books") == "book"
+    assert _singularize_search_query("lenses") == "lens"
+    assert _singularize_search_query("camera lenses") == "camera lens"
+    assert _singularize_search_query("watches") == "watch"
+    assert _singularize_search_query("accessories") == "accessory"
+
+
+@pytest.mark.asyncio
+async def test_product_search_singularization_edge_cases_via_api(
+    tmp_path: Path,
+    db_session: Session,
+) -> None:
+    _seed_catalogue(db_session)
+    books = db_session.query(Category).filter(Category.slug == "books").one()
+    books.is_active = True
+    gadgets = db_session.query(Category).filter(Category.slug == "gadgets").one()
+    db_session.flush()
+
+    new_arrival = Product(
+        category=books,
+        name="New Arrival Guide",
+        slug="new-arrival-guide",
+        sku="SECRET-SKU-NEW-01",
+        description="Fresh seasonal guide.",
+        daily_rental_price=Decimal("45.00"),
+        security_deposit=Decimal("200.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    prime_lens = Product(
+        category=gadgets,
+        name="Sony 50mm Prime Lens",
+        slug="sony-50mm-prime-lens",
+        sku="SECRET-SKU-LENS-01",
+        description="Fast portrait lens.",
+        daily_rental_price=Decimal("320.00"),
+        security_deposit=Decimal("1500.00"),
+        is_active=True,
+        is_featured=False,
+    )
+    db_session.add_all([new_arrival, prime_lens])
+    db_session.commit()
+
+    _configure_overrides(tmp_path, db_session)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            news_resp = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Find news products for rent"},
+            )
+            lenses_resp = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Search portrait lenses for rent"},
+            )
+            lens_resp = await client.post(
+                "/api/v1/assistant/turn",
+                json={"message": "Show me lens for rent"},
+            )
+
+        assert news_resp.status_code == 200
+        news_body = news_resp.json()
+        assert news_body["intent"] == AssistantIntent.PRODUCT_SEARCH
+        assert news_body["status"] == "no_results"
+        assert news_body["products"] == []
+
+        for resp in (lenses_resp, lens_resp):
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["intent"] == AssistantIntent.PRODUCT_SEARCH
+            assert body["status"] == "ok"
+            assert [p["slug"] for p in body["products"]] == ["sony-50mm-prime-lens"]
     finally:
         app.dependency_overrides.clear()

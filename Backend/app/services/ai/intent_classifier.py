@@ -30,7 +30,9 @@ class UnsupportedActionType(StrEnum):
 
 
 _WORD_PATTERN = re.compile(r"[a-z0-9]+")
-_LEADING_FILLER_PATTERN = re.compile(r"^(?:a|an|the|some|any|your|my|our|their)\s+")
+_LEADING_FILLER_PATTERN = re.compile(
+    r"^(?:(?:a|an|the|some|any|your|my|our|their)(?:\s+|$))+"
+)
 
 _GREETING_PATTERN = re.compile(
     r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|thanks|thank\s+you|"
@@ -116,7 +118,21 @@ _KNOWLEDGE_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"cancellations?|refunds?|security\s+deposits?|deposits?)\s+work\b"
     ),
     re.compile(r"\bhow\s+to\s+(?:rent|book|cancel|return|extend|renew|request\s+a\s+refund)\b"),
-    re.compile(r"\b(?:when|how)\s+(?:will|do)\s+i\s+get\s+(?:my\s+)?(?:security\s+)?deposit\s+back\b"),
+    re.compile(
+        r"\b(?:when|how)\s+(?:will|do)\s+customers?\s+(?:get|receive)\s+"
+        r"(?:the|their)?\s*(?:security\s+)?deposits?\s+back\b"
+    ),
+    re.compile(
+        r"\b(?:when|how)\s+(?:will|is|are|do|does)\s+(?:a|the|your)?\s*(?:security\s+)?deposits?\s+"
+        r"(?:be\s+)?(?:returned|refunded|released|handled|calculated|charged|held|collected)\b"
+    ),
+    re.compile(
+        r"\bhow\s+(?:is|are)\s+(?:a|the|your)?\s*(?:security\s+)?deposits?\s+"
+        r"(?:handled|returned|refunded|released|calculated|charged|held)\b"
+    ),
+    re.compile(
+        r"\bwhat\s+(?:is|does)\s+(?:the|a)\s+(?:sample\s+)?(?:security\s+)?deposit(?:\s+(?:policy|mean|amount))?\??$"
+    ),
     re.compile(r"\b(?:about\s+leasyt|what\s+is\s+leasyt|contact\s+support|customer\s+support)\b"),
     re.compile(r"\bwhat\s+actions?\s+can\s+(?:i|customers?)\s+perform\b"),
 )
@@ -125,6 +141,7 @@ _HOWTO_KNOWLEDGE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\bhow\s+(?:do|can|should|would|could)\s+i\s+"
         r"(?:book|place\s+an\s+order|cancel|return|extend|renew|request\s+a\s+refund|"
+        r"(?:get|receive)\s+(?:a|my|the)?\s*(?:security\s+)?deposit\s+back|"
         r"make\s+a\s+payment|track\s+(?:an|my)\s+order|"
         r"change\s+my\s+(?:delivery\s+address|rental\s+dates|order)|"
         r"submit\s+a\s+(?:cancellation|return|extension)\s+request)\b"
@@ -321,7 +338,14 @@ _DETAILS_TARGET_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 _SEARCH_EXPLICIT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"\b(?:search(?:\s+for)?|browse|list|show\s+me|show|display|find)\s+"
+        r"\b(?:search(?:\s+for)?|browse|list|show(?:\s+me)?|display|find(?:\s+me)?)\s+"
+        r"(?P<target>[^.?!,;]{2,80})"
+    ),
+    re.compile(
+        r"\btell\s+me\s+(?!(?:more\s+)?about\b|(?:if|whether|how|why|when|where|who)\b|(?:my|our)\b|"
+        r"(?:the\s+)?(?:daily\s+)?(?:rental\s+)?(?:price|pricing|cost|rate|rates|"
+        r"(?:security\s+)?deposit|availability|details|more\s+info(?:rmation)?|"
+        r"specifications?|specs|attributes?|features?|differences?|comparison)\b)"
         r"(?P<target>[^.?!,;]{2,80})"
     ),
     re.compile(
@@ -376,14 +400,14 @@ _CUSTOMER_ORDER_QUERY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         rf"\b(?:show(?:\s+me)?|list|view|get|check|fetch|see|display|"
         rf"what\s+(?:is|are)(?:\s+the\s+status\s+of)?|"
-        rf"tell\s+me\s+(?:more\s+)?about)\s+"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
         rf"my\s+{_ORDER_MODIFIER}orders?"
         r"(?!\s*(?:payment|refund|cancellation|return|extension|request)\b)"
         r"(?:\s+(?:details?|status|history))?\b"
     ),
     re.compile(
         rf"\b(?:(?:what(?:'s|\s+is|\s+are)|check|show(?:\s+me)?|get|"
-        rf"tell\s+me\s+about)\s+(?:the\s+)?)?"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+(?:the\s+)?)?"
         rf"(?:status|details?|update|tracking)\s+(?:of|for|on)\s+"
         rf"my\s+{_ORDER_MODIFIER}order\b"
         r"(?!\s*(?:payment|refund|cancellation|return|extension|request)\b)"
@@ -395,7 +419,7 @@ _CUSTOMER_ORDER_QUERY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"\bwhere(?:'s|\s+is)\s+my\s+{_ORDER_MODIFIER}order\b"),
     re.compile(
         rf"\b(?:has|is|was)\s+my\s+{_ORDER_MODIFIER}order\s+"
-        r"(?:been\s+)?(?:delivered|dispatched|shipped|picked\s+up|"
+        r"(?:been\s+)?(?:cancelled|canceled|delivered|dispatched|shipped|picked\s+up|"
         r"out\s+for\s+delivery|confirmed|packed)\b"
     ),
     re.compile(
@@ -416,7 +440,7 @@ _CUSTOMER_ORDER_QUERY_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 _ORDER_REFERENCE_QUERY_PATTERN = re.compile(
     rf"\b(?:(?:what(?:'s|\s+is|\s+are)|show(?:\s+me)?|check|view|get|"
-    rf"display|find|track(?:ing)?|tell\s+me(?:\s+more)?\s+about)\s+)?"
+    rf"display|find|track(?:ing)?|tell\s+me(?:\s+(?:more\s+)?about)?)\s+)?"
     rf"(?:(?:the\s+)?(?:status|details?|update|tracking)\s+(?:of|for|on)\s+)?"
     rf"(?:my\s+)?(?:order\s+)?{_ORDER_REFERENCE_PATTERN}\b"
 )
@@ -437,7 +461,7 @@ _PAYMENT_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(
         rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
-        rf"tell\s+me\s+(?:more\s+)?about|verify)\s+"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?|verify)\s+"
         rf"(?:the\s+status\s+of\s+)?my\s+"
         rf"(?:(?:order|refund)\s+and\s+(?:my\s+)?)?{_PAYMENT_MODIFIER}"
         r"(?:payment|transaction)(?:\s+status|\s+details)?\b"
@@ -457,24 +481,57 @@ _PAYMENT_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         rf"\bwhy\s+is\s+my\s+{_PAYMENT_MODIFIER}(?:payment|transaction)\s+"
         r"(?:still\s+)?(?:pending|processing|failing|failed|declined|stuck|unconfirmed)\b"
     ),
+    re.compile(
+        rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?|verify)\s+"
+        rf"(?:the\s+status\s+(?:of|for|on)\s+)?(?:my\s+|the\s+)?"
+        rf"{_PAYMENT_MODIFIER}(?:payment|transaction)(?:\s+status|\s+details)?\s+"
+        rf"(?:for|of|on)\s+(?:order\s+)?{_ORDER_REFERENCE_PATTERN}\b"
+    ),
+)
+
+_DEPOSIT_REFUND_TARGET = (
+    r"(?:security\s+)?deposit(?!\s*(?:payment|transaction)\b)(?:\s+refund)?"
 )
 
 _REFUND_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"^(?:my\s+{_REFUND_MODIFIER}refund\s+status)[.?!]*$"),
     re.compile(
+        rf"^(?:my\s+{_DEPOSIT_REFUND_TARGET}\s+status)[.?!]*$"
+    ),
+    re.compile(
         rf"\bwhere(?:'s|\s+is)\s+my\s+"
         rf"(?:order\s+and\s+(?:my\s+)?)?{_REFUND_MODIFIER}refund\b"
+    ),
+    re.compile(
+        rf"\bwhere(?:'s|\s+is)\s+my\s+"
+        rf"(?:order\s+and\s+(?:my\s+)?)?{_DEPOSIT_REFUND_TARGET}\b"
     ),
     re.compile(
         rf"\bwhen\s+(?:will|can)\s+i\s+(?:get|receive)\s+my\s+"
         rf"{_REFUND_MODIFIER}refund\b"
     ),
     re.compile(
+        rf"\b(?:when\s+(?:will|can)\s+i\s+(?:get|receive)|"
+        rf"(?:did|have)\s+i\s+(?:get|receive|received))\s+my\s+"
+        rf"{_DEPOSIT_REFUND_TARGET}(?:\s+back)?\b"
+    ),
+    re.compile(
+        rf"\bwhen\s+(?:will|is)\s+my\s+{_DEPOSIT_REFUND_TARGET}\s+"
+        r"(?:be\s+)?(?:refunded|returned|released|processed|credited)\b"
+    ),
+    re.compile(
         rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
-        rf"tell\s+me\s+(?:more\s+)?about)\s+"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
         rf"(?:the\s+status\s+of\s+)?my\s+"
         rf"(?:(?:order|payment)\s+and\s+(?:my\s+)?)?{_REFUND_MODIFIER}"
         r"refund(?:\s+status|\s+details)?\b"
+    ),
+    re.compile(
+        rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
+        rf"(?:the\s+status\s+of\s+)?my\s+"
+        rf"{_DEPOSIT_REFUND_TARGET}(?:\s+status|\s+details)?\b"
     ),
     re.compile(rf"\btrack\s+my\s+{_REFUND_MODIFIER}refund\b"),
     re.compile(
@@ -482,9 +539,18 @@ _REFUND_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         rf"(?:(?:order|payment)\s+and\s+(?:my\s+)?)?{_REFUND_MODIFIER}refund\b"
     ),
     re.compile(
+        rf"\b(?:status|update)\s+(?:of|on|for)\s+my\s+"
+        rf"{_DEPOSIT_REFUND_TARGET}\b"
+    ),
+    re.compile(
         rf"\b(?:has|was|is)\s+my\s+{_REFUND_MODIFIER}refund\s+(?:been\s+)?"
         r"(?:processed|completed|credited|issued|initiated|approved|"
         r"settled|sent|transferred|pending|delayed)\b"
+    ),
+    re.compile(
+        rf"\b(?:has|was|is)\s+my\s+{_DEPOSIT_REFUND_TARGET}\s+(?:been\s+)?"
+        r"(?:refunded|returned|released|credited|processed|completed|approved|"
+        r"settled|pending|delayed|held)\b"
     ),
     re.compile(
         rf"\b(?:did|have)\s+i\s+(?:get|receive|received)\s+my\s+"
@@ -497,8 +563,26 @@ _REFUND_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"not\s+credited|completed)\b"
     ),
     re.compile(
+        rf"\bmy\s+{_DEPOSIT_REFUND_TARGET}\s+"
+        r"(?:is|was|still\s+is|is\s+still)\s+(?:still\s+)?"
+        r"(?:pending|processing|delayed|stuck|not\s+received|not\s+returned|"
+        r"not\s+refunded|not\s+credited|refunded|returned|completed)\b"
+    ),
+    re.compile(
         rf"\b(?:why\s+is|what\s+happened\s+to)\s+my\s+"
         rf"{_REFUND_MODIFIER}refund\b"
+    ),
+    re.compile(
+        rf"\b(?:why\s+is|what\s+happened\s+to)\s+my\s+"
+        rf"{_DEPOSIT_REFUND_TARGET}\b"
+    ),
+    re.compile(
+        rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|where(?:'s|\s+is)|"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
+        rf"(?:the\s+)?(?:status\s+(?:of|for|on)\s+)?(?:my\s+|the\s+)?"
+        rf"(?:{_REFUND_MODIFIER}refund|{_DEPOSIT_REFUND_TARGET})"
+        rf"(?:\s+status|\s+details)?\s+"
+        rf"(?:for|of|on)\s+(?:order\s+)?{_ORDER_REFERENCE_PATTERN}\b"
     ),
 )
 
@@ -508,17 +592,36 @@ _CUSTOMER_REQUEST_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?:status|update|progress)[.?!]*$"
     ),
     re.compile(
+        r"^my\s+(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)\s+"
+        r"(?:status|update|progress)[.?!]*$"
+    ),
+    re.compile(
         rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
-        rf"tell\s+me\s+(?:more\s+)?about)\s+"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
         rf"(?:the\s+)?(?:status|update|progress)\s+(?:of|on|for)\s+my\s+"
         rf"(?:{_REQUEST_TYPE_QUALIFIER}\s+)?requests?\b"
+    ),
+    re.compile(
+        r"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
+        r"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
+        r"(?:the\s+)?(?:status|update|progress)\s+(?:of|on|for)\s+my\s+"
+        r"(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)\b"
     ),
     re.compile(
         rf"\bwhat(?:'s|\s+is)\s+my\s+{_REQUEST_TYPE_QUALIFIER}\s+request\s+status\b"
     ),
     re.compile(
-        rf"\b(?:check|show(?:\s+me)?|view|get|tell\s+me\s+(?:more\s+)?about)\s+"
+        r"\bwhat(?:'s|\s+is)\s+my\s+"
+        r"(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)\s+status\b"
+    ),
+    re.compile(
+        rf"\b(?:check|show(?:\s+me)?|view|get|tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
         rf"my\s+{_REQUEST_TYPE_QUALIFIER}\s+requests?(?:\s+status)?\b"
+    ),
+    re.compile(
+        r"\b(?:check|show(?:\s+me)?|view|get|tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
+        r"my\s+(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)"
+        r"(?:\s+status)?\b"
     ),
     re.compile(
         rf"\b(?:has|was|is)\s+my\s+(?:{_REQUEST_TYPE_QUALIFIER}\s+)?requests?\s+"
@@ -526,7 +629,17 @@ _CUSTOMER_REQUEST_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"completed|confirmed|pending|under\s+review|in\s+progress)\b"
     ),
     re.compile(
+        r"\b(?:has|was|is)\s+my\s+(?:(?:order\s+)?cancellation|return|"
+        r"(?:rental\s+|tenure\s+)?extension)\s+"
+        r"(?:been\s+)?(?:approved|accepted|rejected|declined|denied|processed|"
+        r"completed|confirmed|pending|under\s+review|in\s+progress)\b"
+    ),
+    re.compile(
         rf"\bwhat\s+happened\s+to\s+my\s+(?:{_REQUEST_TYPE_QUALIFIER}\s+)?requests?\b"
+    ),
+    re.compile(
+        r"\bwhat\s+happened\s+to\s+my\s+"
+        r"(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)\b"
     ),
     re.compile(
         rf"\b(?:any\s+update\s+on|why\s+is)\s+my\s+"
@@ -534,9 +647,28 @@ _CUSTOMER_REQUEST_STATUS_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"(?:\s+(?:still\s+)?(?:pending|under\s+review))?\b"
     ),
     re.compile(
+        r"\b(?:any\s+update\s+on|why\s+is)\s+my\s+"
+        r"(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)"
+        r"(?:\s+(?:still\s+)?(?:pending|under\s+review))?\b"
+    ),
+    re.compile(
         rf"\bmy\s+{_REQUEST_TYPE_QUALIFIER}\s+request\s+"
         r"(?:is|was|is\s+still)\s+(?:still\s+)?"
         r"(?:pending|under\s+review|approved|rejected|delayed)\b"
+    ),
+    re.compile(
+        r"\bmy\s+(?:(?:order\s+)?cancellation|(?:rental\s+|tenure\s+)?extension)\s+"
+        r"(?:is|was|is\s+still)\s+(?:still\s+)?"
+        r"(?:pending|under\s+review|approved|rejected|delayed)\b"
+    ),
+    re.compile(
+        rf"\b(?:what(?:'s|\s+is)(?:\s+the)?|check|show(?:\s+me)?|get|"
+        rf"tell\s+me(?:\s+(?:more\s+)?about)?)\s+"
+        rf"(?:the\s+)?(?:status\s+(?:of|for|on)\s+)?(?:my\s+|the\s+)?"
+        rf"(?:(?:{_REQUEST_TYPE_QUALIFIER}\s+)?requests?(?:\s+(?:status|details?|update|progress))?|"
+        r"(?:order\s+)?cancellation(?:\s+(?:status|details?|update|progress))?|"
+        r"(?:rental\s+|tenure\s+)?extension(?:\s+(?:status|details?|update|progress))?)\s+"
+        rf"(?:for|of|on)\s+(?:order\s+)?{_ORDER_REFERENCE_PATTERN}\b"
     ),
 )
 

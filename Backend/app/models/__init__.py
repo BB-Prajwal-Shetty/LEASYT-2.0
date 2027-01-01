@@ -1,5 +1,6 @@
 from app.database.base import Base
 from app.models.admin import AdminRole, AdminUser, admin_user_roles
+from app.models.admin_notification import AdminNotification
 from app.models.cart import Cart, CartItem, CartStatus
 from app.models.category import Category
 from app.models.coupon import Coupon, DiscountType
@@ -31,6 +32,7 @@ __all__ = [
     "Base",
     "User",
     "UserAddress",
+    "AdminNotification",
     "AdminRole",
     "AdminUser",
     "admin_user_roles",

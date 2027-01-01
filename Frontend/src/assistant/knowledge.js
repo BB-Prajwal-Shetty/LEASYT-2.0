@@ -1,6 +1,7 @@
 import { CATEGORIES, CATEGORY_LIST, PRODUCTS } from '../data/categoryData.js';
 import { FAQS } from '../data/helpContent.js';
 import { searchProducts } from '../utils/catalog.js';
+import { classifyIntent } from './intents.js';
 import {
   calculateItemDeposit,
   calculateItemRental,
@@ -21,7 +22,7 @@ const STOP_WORDS = new Set([
   'versus', 'vs', 'difference', 'between', 'please', 'day', 'days', 'night',
   'nights', 'another', 'alternative', 'alternatives', 'more', 'option',
   'options', 'best', 'product', 'products', 'item', 'items', 'add', 'cart',
-  'basket', 'today', 'sample', 'something',
+  'basket', 'today', 'sample', 'something', 'work', 'works', 'working',
 ]);
 
 const CATEGORY_ALIASES = {
@@ -59,11 +60,11 @@ const INTENT_FAQ_IDS = {
 };
 
 const RETURN_FAQ_TERMS = [
-  { pattern: /\b(cancel|cancellation)\b/i, id: 'faq-cancellation' },
-  { pattern: /\b(extend|extension)\b/i, id: 'faq-cancellation' },
-  { pattern: /\b(damage|damaged|inspection)\b/i, id: 'faq-damage' },
-  { pattern: /\b(refund|deposit)\b/i, id: 'faq-deposit-refund' },
-  { pattern: /\b(return|pickup|pick-up)\b/i, id: 'faq-return' },
+  { pattern: /\b(cancel(?:ling|led|s)?|cancellations?)\b/i, id: 'faq-cancellation' },
+  { pattern: /\b(extend(?:ed|ing|s)?|extensions?)\b/i, id: 'faq-cancellation' },
+  { pattern: /\b(damages?|damaged|inspection)\b/i, id: 'faq-damage' },
+  { pattern: /\b(refund(?:s|ed|ing)?|deposits?)\b/i, id: 'faq-deposit-refund' },
+  { pattern: /\b(returns?|returning|pickups?|pick-ups?|pick up)\b/i, id: 'faq-return' },
 ];
 
 function normalizeText(value) {
@@ -268,6 +269,14 @@ export function findRelevantFaq(message, intent) {
     if (bookingFaq) return bookingFaq;
   }
 
+  if (intent === 'deposit') {
+    const depositFaqId =
+      /\b(return(?:ed|s|ing)?|refund(?:s|ed|ing|able)?|back|release[d]?)\b/i.test(message)
+        ? 'faq-deposit-refund'
+        : 'faq-security-deposit';
+    return FAQS.find((faq) => faq.id === depositFaqId) || null;
+  }
+
   const preferredId = INTENT_FAQ_IDS[intent];
   if (preferredId) {
     const preferredFaq = FAQS.find((faq) => faq.id === preferredId);
@@ -283,4 +292,65 @@ export function findRelevantFaq(message, intent) {
 
 export function getProductCategory(product) {
   return CATEGORIES[product.category] || null;
+}
+
+/**
+ * Look up an existing Help Centre FAQ answer without using hardcoded products.
+ * Used only as a safe fallback for general platform/policy queries when the
+ * RAG knowledge base has no match yet or Ollama is unavailable.
+ */
+const PERSONAL_TRANSACTION_STATUS_PATTERN = new RegExp(
+  [
+    String.raw`\b(my|our)\b.{0,55}\b(orders?|bookings?|payments?|transactions?|refund(?:s|ed)?|returns?|cancellations?|cancel(?:led|ed)?|deliver(?:y|ies)|requests?|(?:security\s+)?deposits?)\b`,
+    String.raw`\b(did i|have i|will i|when will (?:i|my|our)|where is (?:my|our)|where are (?:my|our)|what(?:'s| is| are) the status of (?:my|our)|check (?:my|our)|show (?:my|our)|track (?:my|our))\b.{0,55}\b(orders?|bookings?|payments?|transactions?|refund(?:s|ed)?|returns?|cancellations?|cancel(?:led|ed)?|deliver(?:y|ies)|requests?|(?:security\s+)?deposits?)\b`,
+    String.raw`\b(has|have|was|were|is)\s+(my|our|the)\s+(order|booking|payment|refund|cancellation|return|extension|delivery|security\s+deposit|deposit)\s+(been\s+)?(approved|rejected|processed|completed|captured|paid|failed|cancelled|canceled|refunded|returned|delivered|pending|confirmed)\b`,
+    String.raw`\bORD-\d{8}-[A-F0-9]{8}\b`,
+  ].join('|'),
+  'i'
+);
+
+export function isPersonalTransactionStatusQuery(message) {
+  return typeof message === 'string' && PERSONAL_TRANSACTION_STATUS_PATTERN.test(message);
+}
+
+export function findHelpCentreFallback(message) {
+  if (typeof message !== 'string' || !message.trim() || !Array.isArray(FAQS)) {
+    return null;
+  }
+
+  const localIntent = classifyIntent(message);
+  if (isPersonalTransactionStatusQuery(message)) {
+    return null;
+  }
+  if (
+    localIntent === 'recommend_products' ||
+    localIntent === 'compare_products' ||
+    localIntent === 'cart_summary' ||
+    localIntent === 'add_to_cart'
+  ) {
+    return null;
+  }
+
+  if (localIntent === 'greeting') {
+    return {
+      answer:
+        'Hello! I’m Jinjurli, your LEASYT rental companion. Ask me to find rental products, compare active listings, explain platform policies, or (when signed in) check your orders, payments, and refund status.',
+      source: { label: 'Help Centre', href: '/help' },
+      intent: 'greeting',
+    };
+  }
+
+  const faq = findRelevantFaq(message, localIntent);
+  if (!faq) {
+    return null;
+  }
+
+  return {
+    answer: faq.answer,
+    source: {
+      label: `FAQ · ${faq.question}`,
+      href: faq.id === 'faq-contact' ? '/contact' : '/faqs',
+    },
+    intent: localIntent,
+  };
 }

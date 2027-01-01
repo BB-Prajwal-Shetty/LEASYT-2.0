@@ -1,374 +1,620 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Home } from 'lucide-react';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
 import AIAssistantButton from '../components/AIAssistantButton';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import {
-  ChevronRight,
-  Home,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
-import {
-  CATEGORIES,
-  CATEGORY_LIST,
-  PRODUCTS,
-} from '../data/categoryData';
+import { apiRequest } from '../services/api';
 import ProductCard from '../components/category/ProductCard';
-import FilterControls from '../components/category/FilterControls';
 import EmptyState from '../components/category/EmptyState';
 import './CategoryPage.css';
 
-const SORT_OPTIONS = [
-  { value: 'catalog', label: 'Catalog order' },
-  { value: 'price-asc', label: 'Price: Low to High' },
-  { value: 'price-desc', label: 'Price: High to Low' },
-  { value: 'name-asc', label: 'Name: A to Z' },
-];
+const PAGE_SIZE = 12;
+
+const stateBoxStyle = {
+  padding: '40px 24px',
+  textAlign: 'center',
+  border: '1px solid var(--leasyt-border)',
+  borderRadius: '14px',
+  backgroundColor: 'var(--leasyt-surface)',
+  color: 'var(--leasyt-text-muted)',
+};
+
+const retryButtonStyle = {
+  marginTop: '16px',
+  padding: '9px 18px',
+  borderRadius: '9px',
+  border: '1px solid var(--leasyt-button-primary)',
+  backgroundColor: 'var(--leasyt-button-primary)',
+  color: '#ffffff',
+  fontFamily: 'inherit',
+  fontSize: '0.88rem',
+  fontWeight: 600,
+  cursor: 'pointer',
+};
+
+const paginationNavStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '12px',
+  marginTop: '8px',
+  padding: '12px 16px',
+  border: '1px solid var(--leasyt-border)',
+  borderRadius: '14px',
+  backgroundColor: 'var(--leasyt-surface)',
+  boxShadow: 'var(--leasyt-shadow-sm)',
+};
+
+const paginationGroupStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '6px',
+};
+
+function getPaginationButtonStyle(isActive, isDisabled) {
+  return {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '4px',
+    minWidth: '36px',
+    height: '36px',
+    padding: '0 12px',
+    border: '1px solid',
+    borderColor: isActive
+      ? 'var(--leasyt-button-primary)'
+      : 'var(--leasyt-border)',
+    borderRadius: '9px',
+    backgroundColor: isActive
+      ? 'var(--leasyt-button-primary)'
+      : 'var(--leasyt-surface)',
+    color: isActive
+      ? '#ffffff'
+      : isDisabled
+        ? 'var(--leasyt-text-subtle)'
+        : 'var(--leasyt-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: '0.85rem',
+    fontWeight: isActive ? 600 : 500,
+    cursor: isDisabled ? 'not-allowed' : 'pointer',
+    opacity: isDisabled ? 0.55 : 1,
+  };
+}
+
+function getPageItems(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages = [1];
+  const windowStart = Math.max(2, currentPage - 1);
+  const windowEnd = Math.min(totalPages - 1, currentPage + 1);
+
+  if (windowStart > 2) {
+    pages.push('ellipsis-start');
+  }
+
+  for (let page = windowStart; page <= windowEnd; page += 1) {
+    pages.push(page);
+  }
+
+  if (windowEnd < totalPages - 1) {
+    pages.push('ellipsis-end');
+  }
+
+  pages.push(totalPages);
+  return pages;
+}
+
 function CategoryLayout({ children }) {
   return (
     <>
       <Header />
-      <div className="main-content">
-        {children}
-      </div>
+      <div className="main-content">{children}</div>
       <Footer />
       <AIAssistantButton />
     </>
   );
 }
+
 function CategoryPage() {
   const { categorySlug } = useParams();
-  const normalizedSlug = (categorySlug || '').toLowerCase();
-  const category = CATEGORIES[normalizedSlug];
+  const normalizedSlug = (categorySlug || '').trim().toLowerCase();
   const [searchParams, setSearchParams] = useSearchParams();
-  const minPrice = searchParams.get('min') || '';
-  const maxPrice = searchParams.get('max') || '';
-  const sortParam = searchParams.get('sort') || 'catalog';
-  const sortBy = SORT_OPTIONS.some((option) => option.value === sortParam)
-    ? sortParam
-    : 'catalog';
-  const [mobileFilterState, setMobileFilterState] = useState(null);
-  const isMobileFiltersOpen =
-    mobileFilterState?.category === normalizedSlug && mobileFilterState.open;
-  const setIsMobileFiltersOpen = (nextValue) => {
-    const currentValue =
-      mobileFilterState?.category === normalizedSlug && mobileFilterState.open;
-    setMobileFilterState({
-      category: normalizedSlug,
-      open:
-        typeof nextValue === 'function' ? nextValue(currentValue) : nextValue,
-    });
-  };
 
-  // Scroll to the top whenever the user switches categories.
+  const rawPage = searchParams.get('page');
+  const parsedPage = rawPage ? Number.parseInt(rawPage, 10) : 1;
+  const currentPage =
+    Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+
+  const [category, setCategory] = useState(null);
+  const [categoryList, setCategoryList] = useState([]);
+  const [categoryLoading, setCategoryLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState(null);
+  const [notFound, setNotFound] = useState(false);
+
+  const [products, setProducts] = useState([]);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState(null);
+
+  const [retryCount, setRetryCount] = useState(0);
+
+  // Scroll to the top whenever the user switches categories or pages.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [normalizedSlug]);
+  }, [normalizedSlug, currentPage]);
 
-  // All products belonging to the active category
-  const categoryProducts = useMemo(() => {
-    if (!category) return [];
-    return PRODUCTS.filter((item) => item.category === category.slug);
-  }, [category]);
-
-  // Price bounds for the slider, rounded cleanly per category
-  const priceBounds = useMemo(() => {
-    const step = category?.priceStep || 50;
-    if (categoryProducts.length === 0) {
-      return { min: 0, max: 1000, step };
+  // Fetch active category details and navigation pills.
+  useEffect(() => {
+    if (!normalizedSlug) {
+      setCategory(null);
+      setCategoryLoading(false);
+      setCategoryError(null);
+      setNotFound(true);
+      return undefined;
     }
-    const highest = Math.max(
-      ...categoryProducts.map((item) => item.pricePerDay)
-    );
-    return {
-      min: 0,
-      max: Math.ceil(highest / step) * step,
-      step,
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    async function loadCategory() {
+      setCategoryLoading(true);
+      setCategoryError(null);
+      setNotFound(false);
+      setCategory(null);
+
+      const [categoryResult, listResult] = await Promise.allSettled([
+        apiRequest(`/categories/${encodeURIComponent(normalizedSlug)}`, {
+          signal: controller.signal,
+        }),
+        apiRequest('/categories', {
+          signal: controller.signal,
+        }),
+      ]);
+
+      if (!isActive || controller.signal.aborted) {
+        return;
+      }
+
+      if (
+        listResult.status === 'fulfilled' &&
+        Array.isArray(listResult.value)
+      ) {
+        setCategoryList(listResult.value);
+      }
+
+      if (categoryResult.status === 'fulfilled') {
+        if (categoryResult.value && typeof categoryResult.value === 'object') {
+          setCategory(categoryResult.value);
+        } else {
+          setNotFound(true);
+        }
+      } else {
+        const err = categoryResult.reason;
+        if (err?.name === 'AbortError') {
+          return;
+        }
+        if (err?.status === 404) {
+          setNotFound(true);
+        } else {
+          setCategoryError(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Unable to load category details right now.'
+          );
+        }
+      }
+
+      setCategoryLoading(false);
+    }
+
+    loadCategory();
+
+    return () => {
+      isActive = false;
+      controller.abort();
     };
-  }, [category, categoryProducts]);
+  }, [normalizedSlug, retryCount]);
 
-  const minPriceValue = minPrice === '' ? null : Number(minPrice);
-  const maxPriceValue = maxPrice === '' ? null : Number(maxPrice);
-  const priceError =
-    (minPriceValue !== null &&
-      (!Number.isFinite(minPriceValue) || minPriceValue < 0)) ||
-    (maxPriceValue !== null &&
-      (!Number.isFinite(maxPriceValue) || maxPriceValue < 0))
-      ? 'Enter a valid non-negative price.'
-      : minPriceValue !== null &&
-          maxPriceValue !== null &&
-          minPriceValue > maxPriceValue
-        ? 'Minimum price cannot exceed maximum price.'
-        : '';
-
-  const updateFilter = (key, value) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (value === '' || value === 'catalog') {
-      nextParams.delete(key);
-    } else {
-      nextParams.set(key, value);
-    }
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  // Filter and sort only by catalog fields that are available and verifiable.
-  const filteredProducts = useMemo(() => {
-    if (priceError) return [];
-
-    const matching = categoryProducts.filter((product) => {
-      if (minPriceValue !== null && product.pricePerDay < minPriceValue) {
-        return false;
-      }
-      if (maxPriceValue !== null && product.pricePerDay > maxPriceValue) {
-        return false;
-      }
-      return true;
-    });
-
-    const sorted = [...matching];
-    if (sortBy === 'price-asc') {
-      sorted.sort((a, b) => a.pricePerDay - b.pricePerDay);
-    } else if (sortBy === 'price-desc') {
-      sorted.sort((a, b) => b.pricePerDay - a.pricePerDay);
-    } else if (sortBy === 'name-asc') {
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
+  // Fetch paginated products for the current category.
+  useEffect(() => {
+    if (!normalizedSlug || notFound || categoryError) {
+      return undefined;
     }
 
-    return sorted;
+    const controller = new AbortController();
+    let isActive = true;
+
+    async function loadProducts() {
+      setProductsLoading(true);
+      setProductsError(null);
+      setProducts([]);
+
+      const skip = (currentPage - 1) * PAGE_SIZE;
+      const query = new URLSearchParams({
+        category_slug: normalizedSlug,
+        skip: String(skip),
+        limit: String(PAGE_SIZE),
+      });
+
+      try {
+        const data = await apiRequest(`/products?${query.toString()}`, {
+          signal: controller.signal,
+        });
+
+        if (!isActive || controller.signal.aborted) {
+          return;
+        }
+
+        const items = Array.isArray(data?.items) ? data.items : [];
+        const total =
+          typeof data?.total === 'number' && Number.isFinite(data.total)
+            ? Math.max(0, data.total)
+            : items.length;
+
+        setProducts(items);
+        setTotalProducts(total);
+      } catch (err) {
+        if (
+          !isActive ||
+          controller.signal.aborted ||
+          err?.name === 'AbortError'
+        ) {
+          return;
+        }
+
+        setProducts([]);
+        setTotalProducts(0);
+        setProductsError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to load products right now.'
+        );
+      } finally {
+        if (isActive && !controller.signal.aborted) {
+          setProductsLoading(false);
+        }
+      }
+    }
+
+    loadProducts();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [normalizedSlug, currentPage, retryCount, notFound, categoryError]);
+
+  const totalPages = Math.max(1, Math.ceil(totalProducts / PAGE_SIZE));
+
+  // Clamp out-of-range page numbers while preserving unrelated query params.
+  useEffect(() => {
+    if (
+      !productsLoading &&
+      !productsError &&
+      totalProducts > 0 &&
+      currentPage > totalPages
+    ) {
+      const nextParams = new URLSearchParams(searchParams);
+      if (totalPages === 1) {
+        nextParams.delete('page');
+      } else {
+        nextParams.set('page', String(totalPages));
+      }
+      setSearchParams(nextParams, { replace: true });
+    }
   }, [
-    categoryProducts,
-    minPriceValue,
-    maxPriceValue,
-    priceError,
-    sortBy,
+    productsLoading,
+    productsError,
+    totalProducts,
+    currentPage,
+    totalPages,
+    searchParams,
+    setSearchParams,
   ]);
 
-  const activeFilterCount = useMemo(() => {
-    return Number(minPrice !== '') + Number(maxPrice !== '');
-  }, [minPrice, maxPrice]);
-
-  const handleClearFilters = () => {
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('min');
-    nextParams.delete('max');
-    nextParams.delete('sort');
-    setSearchParams(nextParams, { replace: true });
+  const handleRetry = () => {
+    setRetryCount((count) => count + 1);
   };
 
-  // Fallback for unknown category URLs
-  if (!category) {
+  const handlePageChange = (nextPage) => {
+    if (
+      nextPage < 1 ||
+      nextPage > totalPages ||
+      nextPage === currentPage ||
+      productsLoading
+    ) {
+      return;
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextPage === 1) {
+      nextParams.delete('page');
+    } else {
+      nextParams.set('page', String(nextPage));
+    }
+    setSearchParams(nextParams);
+  };
+
+  if (categoryLoading) {
     return (
-    <CategoryLayout>
+      <CategoryLayout>
         <main className="leasyt-category-page">
-        <div className="leasyt-container">
-            <div className="leasyt-not-found">
-            <span className="leasyt-eyebrow">LEASYT Rentals</span>
-            <h1>Category not found</h1>
-            <p>
-                We couldn&apos;t find a category matching &ldquo;{categorySlug}&rdquo;.
-                Explore one of the demo categories below.
-            </p>
-            <div className="leasyt-not-found__links">
-                {CATEGORY_LIST.map((item) => (
-                <Link
-                    key={item.slug}
-                    to={`/categories/${item.slug}`}
-                    className="leasyt-pill"
-                >
-                    {item.name}
-                </Link>
-                ))}
+          <div className="leasyt-container">
+            <div style={stateBoxStyle} role="status" aria-live="polite">
+              <p>Loading category...</p>
             </div>
-            <Link to="/" className="leasyt-not-found__home">
-                Back to Home
-            </Link>
-            </div>
-        </div>
+          </div>
         </main>
-    </CategoryLayout>
+      </CategoryLayout>
     );
   }
 
-  const totalCount = categoryProducts.length;
-  const shownCount = filteredProducts.length;
-
-return (
-  <CategoryLayout>
-    <main className="leasyt-category-page">
-      <div className="leasyt-container">
-        {/* Breadcrumb Navigation */}
-        <nav className="leasyt-breadcrumb" aria-label="Breadcrumb">
-          <ol>
-            <li>
-              <Link to="/" className="leasyt-breadcrumb__link">
-                <Home size={14} aria-hidden="true" />
-                <span>Home</span>
-              </Link>
-            </li>
-            <li className="leasyt-breadcrumb__sep" aria-hidden="true">
-              <ChevronRight size={14} />
-            </li>
-            <li aria-current="page" className="leasyt-breadcrumb__current">
-              {category.name}
-            </li>
-          </ol>
-        </nav>
-
-        {/* Category Header */}
-        <header className="leasyt-hero">
-          <div className="leasyt-hero__content">
-            <h1 className="leasyt-hero__title">{category.name}</h1>
-            <p className="leasyt-hero__description">
-              {category.description}
-            </p>
-            <p className="leasyt-hero__note">
-              Sample catalogue only; product availability is not checked.
-            </p>
-          </div>
-        </header>
-
-        {/* Quick Category Navigation Pills */}
-        <nav
-          className="leasyt-category-pills"
-          aria-label="Browse other categories"
-        >
-          {CATEGORY_LIST.map((item) => {
-            const isActive = item.slug === category.slug;
-            return (
-              <Link
-                key={item.slug}
-                to={`/categories/${item.slug}`}
-                className={`leasyt-pill ${isActive ? 'is-active' : ''}`}
-                aria-current={isActive ? 'page' : undefined}
+  if (categoryError) {
+    return (
+      <CategoryLayout>
+        <main className="leasyt-category-page">
+          <div className="leasyt-container">
+            <div style={stateBoxStyle} role="alert">
+              <p>{categoryError}</p>
+              <button
+                type="button"
+                onClick={handleRetry}
+                style={retryButtonStyle}
               >
-                {item.name}
-              </Link>
-            );
-          })}
-        </nav>
-
-        {/* Main Content: Filters + Product Grid */}
-        <section className="leasyt-layout" aria-label={`${category.name} products`}>
-          <FilterControls
-            priceBounds={priceBounds}
-            minPrice={minPrice}
-            maxPrice={maxPrice}
-            onMinPriceChange={(value) => updateFilter('min', value)}
-            onMaxPriceChange={(value) => updateFilter('max', value)}
-            priceError={priceError}
-            onClearFilters={handleClearFilters}
-            activeFilterCount={activeFilterCount}
-            isOpenOnMobile={isMobileFiltersOpen}
-            onCloseMobile={() => setIsMobileFiltersOpen(false)}
-          />
-
-          <div className="leasyt-content">
-            {/* Toolbar */}
-            <div className="leasyt-toolbar">
-              <div className="leasyt-toolbar__left">
-                <button
-                  type="button"
-                  className="leasyt-filter-toggle"
-                  onClick={() => setIsMobileFiltersOpen((prev) => !prev)}
-                  aria-expanded={isMobileFiltersOpen}
-                  aria-controls="leasyt-filter-panel"
-                >
-                  <SlidersHorizontal size={15} aria-hidden="true" />
-                  <span>Filters</span>
-                  {activeFilterCount > 0 && (
-                    <span className="leasyt-filter-toggle__badge">
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
-
-                <p className="leasyt-toolbar__count" aria-live="polite">
-                  Showing <strong>{shownCount}</strong> of{' '}
-                  <strong>{totalCount}</strong>{' '}
-                  {totalCount === 1 ? 'demo product' : 'demo products'}
-                </p>
-              </div>
-
-              <div className="leasyt-sort">
-                <label htmlFor="leasyt-sort-select">Sort by</label>
-                <select
-                  id="leasyt-sort-select"
-                  value={sortBy}
-                  onChange={(event) => updateFilter('sort', event.target.value)}
-                >
-                  {SORT_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                Retry
+              </button>
             </div>
-
-            <p className="leasyt-sort-note">
-              Popularity and newest sorts need verified activity or date data,
-              which this demo catalog does not provide.
-            </p>
-
-            {/* Active Filter Chips */}
-            {activeFilterCount > 0 && (
-              <div className="leasyt-active-chips" aria-label="Active filters">
-                {minPrice !== '' && (
-                  <button
-                    type="button"
-                    className="leasyt-chip"
-                    onClick={() => updateFilter('min', '')}
-                  >
-                    <span>Min ₹{Number(minPrice).toLocaleString('en-IN')}</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                )}
-
-                {maxPrice !== '' && (
-                  <button
-                    type="button"
-                    className="leasyt-chip"
-                    onClick={() => updateFilter('max', '')}
-                  >
-                    <span>Max ₹{Number(maxPrice).toLocaleString('en-IN')}</span>
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="leasyt-chip-clear"
-                  onClick={handleClearFilters}
-                >
-                  Clear all
-                </button>
-              </div>
-            )}
-
-            {/* Product Grid or Empty State */}
-            {shownCount > 0 ? (
-              <div className="leasyt-grid">
-                {filteredProducts.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                title={priceError ? 'Check your price range' : 'No demo products match your filters'}
-                description={
-                  priceError ||
-                  `Try adjusting your price range or clearing filters to see all ${totalCount} demo products.`
-                }
-                actionLabel="Clear all filters"
-                onAction={handleClearFilters}
-              />
-            )}
           </div>
-        </section>
-      </div>
+        </main>
+      </CategoryLayout>
+    );
+  }
+
+  if (notFound || !category) {
+    return (
+      <CategoryLayout>
+        <main className="leasyt-category-page">
+          <div className="leasyt-container">
+            <div className="leasyt-not-found">
+              <span className="leasyt-eyebrow">LEASYT Rentals</span>
+              <h1>Category not found</h1>
+              <p>
+                We couldn&apos;t find a category matching &ldquo;{categorySlug}&rdquo;.
+                {categoryList.length > 0
+                  ? ' Explore one of the available categories below.'
+                  : ''}
+              </p>
+              {categoryList.length > 0 && (
+                <div className="leasyt-not-found__links">
+                  {categoryList.map((item) => (
+                    <Link
+                      key={item.id ?? item.slug}
+                      to={`/categories/${item.slug}`}
+                      className="leasyt-pill"
+                    >
+                      {item.name}
+                    </Link>
+                  ))}
+                </div>
+              )}
+              <Link to="/" className="leasyt-not-found__home">
+                Back to Home
+              </Link>
+            </div>
+          </div>
+        </main>
+      </CategoryLayout>
+    );
+  }
+
+  const skip = (currentPage - 1) * PAGE_SIZE;
+  const rangeStart = totalProducts === 0 ? 0 : skip + 1;
+  const rangeEnd = totalProducts === 0 ? 0 : Math.min(skip + products.length, totalProducts);
+  const pageItems = getPageItems(currentPage, totalPages);
+
+  return (
+    <CategoryLayout>
+      <main className="leasyt-category-page">
+        <div className="leasyt-container">
+          {/* Breadcrumb Navigation */}
+          <nav className="leasyt-breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li>
+                <Link to="/" className="leasyt-breadcrumb__link">
+                  <Home size={14} aria-hidden="true" />
+                  <span>Home</span>
+                </Link>
+              </li>
+              <li className="leasyt-breadcrumb__sep" aria-hidden="true">
+                <ChevronRight size={14} />
+              </li>
+              <li aria-current="page" className="leasyt-breadcrumb__current">
+                {category.name}
+              </li>
+            </ol>
+          </nav>
+
+          {/* Category Header */}
+          <header className="leasyt-hero">
+            <div className="leasyt-hero__content">
+              <h1 className="leasyt-hero__title">{category.name}</h1>
+              {category.description && (
+                <p className="leasyt-hero__description">
+                  {category.description}
+                </p>
+              )}
+            </div>
+          </header>
+
+          {/* Quick Category Navigation Pills */}
+          {categoryList.length > 0 && (
+            <nav
+              className="leasyt-category-pills"
+              aria-label="Browse other categories"
+            >
+              {categoryList.map((item) => {
+                const isActive = item.slug === category.slug;
+                return (
+                  <Link
+                    key={item.id ?? item.slug}
+                    to={`/categories/${item.slug}`}
+                    className={`leasyt-pill ${isActive ? 'is-active' : ''}`}
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    {item.name}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Main Content: Toolbar + Product Grid */}
+          <section
+            className="leasyt-layout"
+            aria-label={`${category.name} products`}
+            style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}
+          >
+            <div className="leasyt-content">
+              {/* Toolbar */}
+              <div className="leasyt-toolbar">
+                <div className="leasyt-toolbar__left">
+                  <p className="leasyt-toolbar__count" aria-live="polite">
+                    {productsLoading ? (
+                      'Loading products...'
+                    ) : productsError ? (
+                      'Unable to load products'
+                    ) : totalProducts === 0 ? (
+                      <>
+                        Showing <strong>0</strong> products
+                      </>
+                    ) : (
+                      <>
+                        Showing{' '}
+                        <strong>
+                          {rangeStart}&ndash;{rangeEnd}
+                        </strong>{' '}
+                        of <strong>{totalProducts}</strong>{' '}
+                        {totalProducts === 1 ? 'product' : 'products'}
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                {!productsLoading && !productsError && totalProducts > 0 && (
+                  <p className="leasyt-toolbar__count">
+                    Page <strong>{currentPage}</strong> of{' '}
+                    <strong>{totalPages}</strong>
+                  </p>
+                )}
+              </div>
+
+              {/* Product Grid, Loading, Error, or Empty State */}
+              {productsLoading ? (
+                <div style={stateBoxStyle} role="status" aria-live="polite">
+                  <p>Loading products...</p>
+                </div>
+              ) : productsError ? (
+                <div style={stateBoxStyle} role="alert">
+                  <p>{productsError}</p>
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    style={retryButtonStyle}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : products.length > 0 ? (
+                <>
+                  <div className="leasyt-grid">
+                    {products.map((product) => (
+                      <ProductCard key={product.id} product={product} />
+                    ))}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <nav aria-label="Pagination" style={paginationNavStyle}>
+                      <span className="leasyt-toolbar__count">
+                        Page <strong>{currentPage}</strong> of{' '}
+                        <strong>{totalPages}</strong>
+                      </span>
+
+                      <div style={paginationGroupStyle}>
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(currentPage - 1)}
+                          disabled={currentPage <= 1 || productsLoading}
+                          style={getPaginationButtonStyle(
+                            false,
+                            currentPage <= 1 || productsLoading
+                          )}
+                        >
+                          <ChevronLeft size={15} aria-hidden="true" />
+                          <span>Previous</span>
+                        </button>
+
+                        {pageItems.map((item) =>
+                          typeof item === 'number' ? (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => handlePageChange(item)}
+                              aria-current={
+                                item === currentPage ? 'page' : undefined
+                              }
+                              style={getPaginationButtonStyle(
+                                item === currentPage,
+                                false
+                              )}
+                            >
+                              {item}
+                            </button>
+                          ) : (
+                            <span
+                              key={item}
+                              aria-hidden="true"
+                              style={{
+                                padding: '0 4px',
+                                color: 'var(--leasyt-text-subtle)',
+                              }}
+                            >
+                              &hellip;
+                            </span>
+                          )
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(currentPage + 1)}
+                          disabled={currentPage >= totalPages || productsLoading}
+                          style={getPaginationButtonStyle(
+                            false,
+                            currentPage >= totalPages || productsLoading
+                          )}
+                        >
+                          <span>Next</span>
+                          <ChevronRight size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </nav>
+                  )}
+                </>
+              ) : (
+                <EmptyState
+                  title="No products in this category"
+                  description={`There are currently no rental listings in ${category.name}.`}
+                />
+              )}
+            </div>
+          </section>
+        </div>
       </main>
-  </CategoryLayout>
+    </CategoryLayout>
   );
 }
 

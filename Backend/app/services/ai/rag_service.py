@@ -122,6 +122,21 @@ class RAGService:
         )
         validated_history = validate_conversation_history(history, self._settings)
 
+        # Avoid failing on Ollama embeddings when no customer-safe documents are indexed yet.
+        if hasattr(self._store, "get_collection_stats"):
+            kb_stats = await asyncio.to_thread(
+                self._store.get_collection_stats,
+                DocumentClassification.CUSTOMER_SAFE,
+            )
+            if kb_stats.error is None and kb_stats.chunk_count == 0:
+                return RAGTurnResult(
+                    answer=NO_EVIDENCE_ANSWER,
+                    sources=[],
+                    grounded=False,
+                    model=None,
+                    status="no_evidence",
+                )
+
         query_vector = await self._embeddings.embed_query(normalized_query)
 
         retrieved = await asyncio.to_thread(

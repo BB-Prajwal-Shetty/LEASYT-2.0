@@ -705,3 +705,158 @@ def test_assistant_payment_refund_and_request_exclude_sensitive_fields(
             assert secret_txn_ref not in response.text
             assert secret_external_ref not in response.text
             assert secret_admin_note not in response.text
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Where is my security deposit?",
+        "When will my security deposit be refunded?",
+        "Has my security deposit been refunded?",
+        "Was my cancellation approved?",
+        "Check payment status for order ORD-20261226-AAA11101",
+    ],
+)
+def test_personal_deposit_and_cancellation_queries_enforce_auth_and_inactive_403(
+    client: TestClient,
+    db_session: Session,
+    message: str,
+) -> None:
+    with _assistant_overrides():
+        unauth_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": message},
+        )
+        assert unauth_resp.status_code == 401
+        assert unauth_resp.headers.get("www-authenticate") == "Bearer"
+
+        email = "inactive.status@leasyt.example"
+        headers = _register_and_login_customer(client, email=email)
+        user = _get_user_by_email(db_session, email)
+        user.is_active = False
+        db_session.commit()
+
+        inactive_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": message},
+            headers=headers,
+        )
+        assert inactive_resp.status_code == 403
+        assert inactive_resp.json()["detail"] == "User account is inactive."
+
+
+def test_personal_deposit_status_does_not_fabricate_refund_from_order_estimate(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    email = "deposit.estimate.owner@leasyt.example"
+    headers = _register_and_login_customer(client, email=email)
+    user = _get_user_by_email(db_session, email)
+
+    # Order carries listed security_deposit estimate, but no Payment or Refund was collected/issued.
+    _create_order_record(
+        db_session,
+        user=user,
+        order_reference="ORD-20261226-DEE11101",
+        status=OrderStatus.CONFIRMED,
+    )
+
+    with _assistant_overrides():
+        deposit_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "When will my security deposit be refunded?"},
+            headers=headers,
+        )
+        order_deposit_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Where is my security deposit for order ORD-20261226-DEE11101?"},
+            headers=headers,
+        )
+
+    assert deposit_resp.status_code == 200
+    deposit_body = deposit_resp.json()
+    assert deposit_body["intent"] == AssistantIntent.REFUND_STATUS.value
+    assert deposit_body["status"] == "no_results"
+    assert deposit_body["grounded"] is False
+    assert deposit_body["customer_data"]["refunds"] == []
+    assert "no refund records" in deposit_body["answer"].lower() or "do not have any refund records" in deposit_body["answer"].lower()
+    assert "collected" not in deposit_body["answer"].lower()
+
+    assert order_deposit_resp.status_code == 200
+    order_deposit_body = order_deposit_resp.json()
+    assert order_deposit_body["intent"] == AssistantIntent.REFUND_STATUS.value
+    assert order_deposit_body["status"] == "no_results"
+    assert order_deposit_body["customer_data"]["refunds"] == []
+    assert "ORD-20261226-DEE11101" in order_deposit_body["answer"]
+
+
+def test_personal_cancellation_status_scoped_to_authenticated_customer(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    other_email = "cancel.other@leasyt.example"
+    _register_and_login_customer(client, email=other_email)
+    other_user = _get_user_by_email(db_session, other_email)
+    other_order = _create_order_record(
+        db_session,
+        user=other_user,
+        order_reference="ORD-20261226-BAD99901",
+        status=OrderStatus.CANCELLED,
+    )
+    other_cancel = CustomerRequest(
+        user_id=other_user.id,
+        order_id=other_order.id,
+        request_type=CustomerRequestType.CANCELLATION,
+        status=CustomerRequestStatus.APPROVED,
+        reason="Other customer private reason",
+    )
+    db_session.add(other_cancel)
+    db_session.commit()
+
+    owner_email = "cancel.owner@leasyt.example"
+    owner_headers = _register_and_login_customer(client, email=owner_email)
+    owner_user = _get_user_by_email(db_session, owner_email)
+    owner_order = _create_order_record(
+        db_session,
+        user=owner_user,
+        order_reference="ORD-20261226-FED88801",
+        status=OrderStatus.CANCELLATION_REQUESTED,
+    )
+    owner_cancel = CustomerRequest(
+        user_id=owner_user.id,
+        order_id=owner_order.id,
+        request_type=CustomerRequestType.CANCELLATION,
+        status=CustomerRequestStatus.PENDING,
+        reason="Plans postponed",
+    )
+    db_session.add(owner_cancel)
+    db_session.commit()
+
+    with _assistant_overrides():
+        owner_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": "Was my cancellation approved?"},
+            headers=owner_headers,
+        )
+        cross_order_resp = client.post(
+            "/api/v1/assistant/turn",
+            json={"message": f"Check cancellation status for order {other_order.order_reference}"},
+            headers=owner_headers,
+        )
+
+    assert owner_resp.status_code == 200
+    owner_body = owner_resp.json()
+    assert owner_body["intent"] == AssistantIntent.CUSTOMER_REQUEST_STATUS.value
+    assert owner_body["status"] == "ok"
+    assert len(owner_body["customer_data"]["requests"]) == 1
+    assert owner_body["customer_data"]["requests"][0]["status"] == CustomerRequestStatus.PENDING.value
+    assert "pending review" in owner_body["answer"].lower()
+    assert other_order.order_reference not in owner_resp.text
+    assert "Other customer private" not in owner_resp.text
+
+    assert cross_order_resp.status_code == 200
+    cross_body = cross_order_resp.json()
+    assert cross_body["intent"] == AssistantIntent.CUSTOMER_REQUEST_STATUS.value
+    assert cross_body["status"] == "no_results"
+    assert cross_body["customer_data"]["requests"] == []
+    assert "could not find an order" in cross_body["answer"].lower()
